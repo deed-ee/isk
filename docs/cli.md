@@ -119,7 +119,10 @@ inventory, or other uncertain impact, run the full suite instead.
 On stdout, `scope\tfocused` is followed by `test\t<root>` records (one per
 selected root in declaration order). Or the command emits
 `scope\tfull\t<reason>` alone. Here `\t` denotes a tab. Reasons include
-`no-roots`, `unknown-change`, `unknown-root`, and `no-reachable-root`.
+`no-roots`, `unknown-change`, `unknown-root`, `invalid-root`, and
+`no-reachable-root`. Every supplied root must have signature `fn name() -> bool`,
+even if unrelated to the change. For `unknown-root` or `invalid-root`, correct
+the inventory before running the full suite.
 
 With a trailing `--json`, the command writes one object to stdout with
 `schema_version: 1`, `ok: true`, and either `scope: "focused"` with a `tests`

@@ -553,6 +553,12 @@ struct FunctionSignature {
     result: Type,
 }
 
+impl FunctionSignature {
+    fn is_test_root(&self) -> bool {
+        self.params.is_empty() && self.result == Type::Bool
+    }
+}
+
 fn check(program: &Program) -> Result<Checker, Diagnostic> {
     let mut signatures = BTreeMap::new();
     for (index, function) in program.functions.iter().enumerate() {
@@ -1057,6 +1063,7 @@ pub enum TestFallback {
     NoRoots,
     UnknownChange,
     UnknownRoot,
+    InvalidRoot,
     NoReachableRoot,
 }
 
@@ -1066,6 +1073,7 @@ impl TestFallback {
             Self::NoRoots => "no-roots",
             Self::UnknownChange => "unknown-change",
             Self::UnknownRoot => "unknown-root",
+            Self::InvalidRoot => "invalid-root",
             Self::NoReachableRoot => "no-reachable-root",
         }
     }
@@ -1133,7 +1141,7 @@ impl<'a> CheckedProgram<'a> {
             let signature = self
                 .function_signature(name)
                 .map_err(|error| error.to_string())?;
-            if !signature.params.is_empty() || signature.result != Type::Bool {
+            if !signature.is_test_root() {
                 return Err(format!(
                     "test root `{name}` must have signature `fn {name}() -> bool`"
                 ));
@@ -1201,6 +1209,9 @@ impl<'a> CheckedProgram<'a> {
             let Some(signature) = self.semantics.signatures.get(*root) else {
                 return TestSelection::Full(TestFallback::UnknownRoot);
             };
+            if !signature.is_test_root() {
+                return TestSelection::Full(TestFallback::InvalidRoot);
+            }
             is_root[signature.id.0] = true;
         }
 

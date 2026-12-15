@@ -27,6 +27,23 @@ The [controller task catalog](controller-tasks.md) defines the first
 showcase-based bug fix, extension, and semantic refactor. These experiments
 are separate from the existing numerical reference runner.
 
+## Controller verification reference
+
+Run `python3 benchmarks/verification/compare.py` from the repository root.
+The runner appends [four explicit roots](verification/roots.isk) to a temporary
+copy of the showcase. One seed accepts a blocked reset. The other rejects a
+clear reset and renames `transition`, leaving the selector with a stale name.
+Both workflows start from the same failing bytes per case. Full-first supplies
+the initial failure oracle; after the scripted guard repair both run all four
+tests. The rename stays in place in the second case.
+
+Each JSON line records the ordered roots and failures in each phase, missed
+failures, total executions and wall times. `first_feedback_ns` includes
+selection when used; `total_test_ns` sums the two `isk test` calls, including
+native harness builds and process startup. CLI build, file writes and repair
+time are excluded. This is a fixed-order correctness experiment, not an
+agent trial or a speed ranking. See [ADR 0002](../docs/adr/0002-explicit-test-runner.md).
+
 ## Reproduce the reference baseline
 
 ```sh

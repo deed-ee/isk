@@ -23,3 +23,5 @@ jobs:
         run: python3 benchmarks/pilot.py --task all --trials 1
       - name: Compare controller domain checks
         run: python3 benchmarks/controller-types/compare.py
+      - name: Check focused and full verification against seeded failures
+        run: python3 benchmarks/verification/compare.py
