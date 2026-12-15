@@ -14,9 +14,9 @@ fn usage() -> &'static str {
         "       isk build <file.isk|project-dir>\n",
         "       isk run <file.isk|project-dir>\n",
         "       isk inspect <file.isk|project-dir> <function> [--callers|--json]\n",
-        "       isk rename <file.isk> <old-name> <new-name> [--plan | --apply <snapshot>]\n",
-        "       isk affected-tests <file.isk> <changed-function> [<test-root> ...] [--json]\n",
-        "       isk test <file.isk> <test-root> ..."
+        "       isk rename <file.isk|project-dir> <old-name> <new-name> [--plan | --apply <snapshot>]\n",
+        "       isk affected-tests <file.isk|project-dir> <changed-function> [<test-root> ...] [--json]\n",
+        "       isk test <file.isk|project-dir> <test-root> ..."
     )
 }
 
@@ -300,7 +300,7 @@ fn execute() -> Result<(), String> {
     let path = args.next().map(PathBuf::from).ok_or_else(usage)?;
     let path = if matches!(
         command.as_deref(),
-        Some("check" | "build" | "run" | "inspect")
+        Some("check" | "build" | "run" | "inspect" | "test" | "affected-tests" | "rename")
     ) && path.is_dir()
     {
         isk::project::application_entry(&path)?

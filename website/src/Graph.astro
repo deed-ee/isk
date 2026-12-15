@@ -1,0 +1,41 @@
+<svg viewBox="0 0 510 406" aria-hidden="true" fill="none">
+  <defs>
+    <pattern id="grid" width="22" height="22" patternUnits="userSpaceOnUse">
+      <circle cx="2" cy="2" r="1" fill="#87a6cd" opacity=".34"/>
+    </pattern>
+    <radialGradient id="wash">
+      <stop stop-color="#285976" stop-opacity=".46"/>
+      <stop offset="1" stop-color="#0b1626" stop-opacity="0"/>
+    </radialGradient>
+    <path id="route" d="M92 73V204H200Q235 204 257 182L368 71"/>
+    <path id="branch" d="M92 335V204H200Q235 204 257 226L368 337"/>
+  </defs>
+  <rect width="510" height="406" fill="url(#wash)"/>
+  <rect width="510" height="406" fill="url(#grid)"/>
+  <g stroke="#3b5876" stroke-dasharray="4 6">
+    <path d="M0 73H510M0 335H510M92 0V406M368 0V406M0 204H510"/>
+    <circle cx="224" cy="204" r="105"/><circle cx="224" cy="204" r="148"/>
+  </g>
+  <g stroke-width="2.5">
+    <use href="#branch" stroke="#90acd3"/>
+    <use href="#route" stroke="#65f1c8"/>
+    <use href="#route" class="pulse" stroke="white" stroke-dasharray="12 440"/>
+  </g>
+  {[[92,73],[92,335],[368,71],[368,337],[224,204]].map(([x,y],i) =>
+    <g transform={`translate(${x} ${y})`} stroke={i === 3 ? '#90acd3' : '#65f1c8'}>
+      <rect x="-18" y="-18" width="36" height="36" rx="6" fill="#0c1a2c"/>
+      <rect x="-8" y="-8" width="16" height="16" rx="2" fill={i === 4 ? 'white' : '#254859'}/>
+    </g>)}
+  <g fill="#c1d4ed" font-size="14">
+    <text x="121" y="78">main()</text><text x="121" y="340">u64</text>
+    <text x="397" y="76">call</text><text x="397" y="342">return</text>
+    <text x="260" y="209" fill="#65f1c8">factorial(n)</text>
+  </g>
+</svg>
+<style>
+  svg { width:100%; font-family:var(--mono); }
+  @media (prefers-reduced-motion:no-preference) {
+    .pulse { animation: trace 4s linear infinite; filter: drop-shadow(0 0 5px #65f1c8); }
+    @keyframes trace { to { stroke-dashoffset:-452 } }
+  }
+</style>

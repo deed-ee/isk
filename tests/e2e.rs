@@ -119,6 +119,54 @@ fn cli_uses_the_declared_project_entry() {
 }
 
 #[test]
+fn project_edit_and_verification_share_the_manifest_entry() {
+    let dir = TestDir::new("project-edit");
+    fs::create_dir_all(dir.0.join("app/src")).unwrap();
+    let default = dir.0.join("app/src/main.isk");
+    fs::write(&default, "unrelated").unwrap();
+    fs::write(
+        dir.0.join("app/isk.toml"),
+        "[package]\nname = 'app'\nversion = '0.1.0'\nentry = 'suite.isk'\n",
+    )
+    .unwrap();
+    let entry = dir.0.join("app/suite.isk");
+    let source = "fn old() -> bool { true }\nfn verifies() -> bool { old() }\nfn main() {}";
+    fs::write(&entry, source).unwrap();
+    let run = |cmd, args: &[&str]| dir.command(cmd, "app").args(args).output().unwrap();
+    let plan = run("rename", &["old", "new_name", "--plan"]);
+    assert!(plan.status.success(), "{plan:?}");
+    let plan = String::from_utf8(plan.stdout).unwrap();
+    let stamp = plan
+        .lines()
+        .next()
+        .unwrap()
+        .strip_prefix("snapshot\t")
+        .unwrap();
+    let apply = || run("rename", &["old", "new_name", "--apply", stamp]);
+    #[cfg(unix)]
+    {
+        let target = dir.0.join("app/target.isk");
+        fs::rename(&entry, &target).unwrap();
+        std::os::unix::fs::symlink(&target, &entry).unwrap();
+        assert!(String::from_utf8_lossy(&apply().stderr).contains("ISK-EDIT-006"));
+        assert_eq!(fs::read_to_string(&target).unwrap(), source);
+        fs::remove_file(&entry).unwrap();
+        fs::rename(target, &entry).unwrap();
+    }
+    assert!(apply().status.success());
+    assert_eq!(
+        fs::read_to_string(entry).unwrap(),
+        source.replace("old", "new_name")
+    );
+    assert_eq!(fs::read_to_string(default).unwrap(), "unrelated");
+    let impact = run("affected-tests", &["new_name", "verifies", "--json"]);
+    let info: serde_json::Value = serde_json::from_slice(&impact.stdout).unwrap();
+    assert_eq!(info["tests"], serde_json::json!(["verifies"]));
+    let tests = run("test", &["verifies"]);
+    assert!(tests.status.success(), "{tests:?}");
+}
+
+#[test]
 fn cli_rejects_invalid_project_manifests_and_entries() {
     let dir = TestDir::new("invalid-project");
     fs::create_dir(dir.0.join("app")).unwrap();

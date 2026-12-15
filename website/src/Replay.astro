@@ -1,0 +1,76 @@
+---
+import {arms, study} from './data.mjs';
+const descriptions = {
+  grep: 'Search for rate_band',
+  read: 'Read the whole file',
+  inspect: 'Ask the compiler for callers',
+  rename: 'Rename the function and five calls',
+  callers: 'Record four direct callers',
+  check: 'Check the edited program',
+  test: 'Run four tests',
+  submit: 'Submit the solution',
+};
+---
+<div id="replay">
+  <h3>One rename, two agents.</h3>
+  <p>Both agents had to rename the function, list its callers and verify the result. Follow their recorded actions side by side.</p>
+  <div class="tracks">
+    {arms.map(({label,replay}) => <div class="panel">
+      <strong>{label}</strong>
+      <p class="note">{replay.steps.length} actions · {replay.tokens.toLocaleString('en-US')} tokens</p>
+      <ol>
+        {replay.steps.map(({action,line,scope}) => <li>
+          {action === 'replace' ? <>Edit line {line} in <code>{scope}</code></> : descriptions[action]}
+        </li>)}
+      </ol>
+    </div>)}
+  </div>
+  <div class="actions">
+    <button class="button" id="play">Play comparison</button>
+    <button id="step">Step forward →</button>
+    <output aria-live="polite">Both passed</output>
+  </div>
+  <p class="note">Trial 1 in each group, from the <a href={`https://github.com/deed-ee/isk/tree/main/${study}`}>Parcel logs ↗</a>. Steps show action order, not elapsed time. The study below reports medians across all trials.</p>
+</div>
+<script>
+  const tracks = Array.from(document.querySelectorAll('#replay ol'), list => Array.from(list.children));
+  const end = Math.max(...tracks.map(track => track.length));
+  const play = document.querySelector<HTMLButtonElement>('#play')!;
+  const output = document.querySelector('#replay output')!;
+  let position = end;
+  let timer: number | undefined;
+  function pause() {
+    window.clearInterval(timer);
+    timer = undefined;
+    play.textContent = position === end ? 'Replay' : 'Resume';
+  }
+  function advance() {
+    position = position % end + 1;
+    for (const track of tracks) {
+      track.forEach((item, index) => {
+        item.classList.toggle('pending', index >= position);
+        item.classList.toggle('current', index === position-1);
+      });
+    }
+    output.textContent = position === end ? 'Both passed' : `Action ${position} of ${end}`;
+    if (position === end) pause();
+  }
+  play.onclick = () => {
+    if (timer !== undefined) return pause();
+    play.textContent = 'Pause';
+    timer = window.setInterval(advance, 1100);
+    advance();
+  };
+  document.querySelector<HTMLButtonElement>('#step')!.onclick = () => { advance(); pause(); };
+</script>
+<style>
+  #replay { margin-top:4rem }
+  .tracks { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:1rem }
+  .panel { padding:clamp(.65rem,2vw,1.5rem); margin:0 }
+  ol { margin:0; padding-left:1.6em; font-size:clamp(.78rem,1.4vw,.95rem) }
+  li { padding:.28rem 0; overflow-wrap:anywhere }
+  code { font-size:.86em }
+  .pending { opacity:.38 }
+  .current,output { color:var(--mint) }
+  @media(prefers-reduced-motion:no-preference) { li { transition:opacity .25s } }
+</style>

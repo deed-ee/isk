@@ -31,7 +31,8 @@ milestone 3. Each milestone ends with a decision, not just an implementation.
    functions, stale snapshots and conflicts. Stop if locality or rollback fails.
 3. **One language distinction (A/F/G).** In the [controller experiment](docs/research/agent-native-language-design.md#state-machine-case-keep-behavior-fixed)
    compare numeric IDs plus a lint with distinct state/event types, holding
-   spelling and tooling as constant as possible. Check swapped inputs,
+   spelling and tooling as constant as possible. The [first host prototype](docs/adr/0004-controller-domains.md)
+   tied on defect detection. Check swapped inputs under indirection,
    invalid-ID handling, native cost and repair effort before proposing syntax.
 4. **Verification (D/F).** On seeded body changes compare focused-first
    versus full-first explicit tests. Record missed failures, total verified
@@ -182,7 +183,7 @@ be verified.
 ## 9. Make application projects predictable
 
 The first [project scaffold](docs/projects.md) creates a runnable
-`src/main.isk` without configuration. `check`, `build`, `run`, and `inspect`
+`src/main.isk` without configuration. All source commands
 resolve a single entry from an explicit root, optionally configured by a
 minimal manifest as shown by the controller. Evaluate the manifest against
 the convention-only baseline before extending it. Treat project discovery

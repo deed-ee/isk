@@ -4,7 +4,7 @@
 
 **An experimental, semantic-first programming language for autonomous coding agents.**
 
-[Quick start](#quick-start) · [Vision](docs/vision.md) · [Capability matrix](docs/capabilities.md) · [Architecture](#compiler-architecture) · [Roadmap](ROADMAP.md) · [Benchmarks](benchmarks/README.md)
+[Website](https://deed-ee.github.io/isk/) · [Quick start](#quick-start) · [Vision](docs/vision.md) · [Capability matrix](docs/capabilities.md) · [Architecture](#compiler-architecture) · [Roadmap](ROADMAP.md) · [Benchmarks](benchmarks/README.md)
 
 ## The idea
 
@@ -172,7 +172,12 @@ cargo clippy --locked --workspace --all-targets -- -D warnings
 cargo build --locked --bin isk
 cargo test --locked --workspace
 python3 benchmarks/pilot.py --task all --trials 1
+python3 benchmarks/controller-types/compare.py
 ```
+
+See the [controller domain experiment](docs/adr/0004-controller-domains.md)
+for the comparison of distinct types with a numeric lint, and the
+[website guide](website/README.md) to preview the Astro site.
 
 For just the language checks, run `cargo test --locked --test e2e`. The suite
 uses the built `isk` CLI to compile and execute the language examples and

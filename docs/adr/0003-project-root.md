@@ -21,3 +21,11 @@ manifests without silently falling back, and reject entries outside the
 root. Compare the total effort to locate and verify a non-default entry
 with and without a manifest before expanding the format. No source-tree,
 module or dependency discovery is performed.
+
+**Edit and verification extension.** Previously an agent had to switch from
+root to file after inspection. Hypothesis: the same root suffices through
+rename, impact selection and explicit tests. Require one entry lookup per
+command, no additional compilation, no changes to unrelated files and no
+writes through entry symlinks. `project_edit_and_verification_share_the_manifest_entry`
+exercises this path. Snapshot hashes cover source bytes, not manifest changes;
+keep the project stable during an edit. Agent effort remains unmeasured.
