@@ -1,11 +1,53 @@
 import { execFileSync } from 'node:child_process';
-import { readFileSync } from 'node:fs';
+import { readFileSync, readdirSync } from 'node:fs';
 
 const root = '..';
 const read = path => readFileSync(`${root}/${path}`, 'utf8');
 const isk = (...args) => execFileSync('cargo', ['run', '--quiet', '--locked', '--', ...args],
   { cwd: root, encoding: 'utf8' });
 
+// Rebuild the research index from published studies, never from draft logs.
+const results = 'benchmarks/results';
+export const reports = readdirSync(`${root}/${results}`, {withFileTypes: true})
+  .filter(entry => entry.isDirectory() && /^\d{4}-\d\d-\d\d-/.test(entry.name))
+  .flatMap(({name}) => {
+    const path = `${results}/${name}/README.md`;
+    if (!readdirSync(`${root}/${results}/${name}`).includes('README.md')) return [];
+    const title = read(path).match(/^# (.+)$/m)?.[1] ?? name;
+    return [{path, date: name.slice(0, 10), title: title.replace(/ [·—] \d{4}-\d\d-\d\d$/, '')}];
+  }).sort((a,b) => b.date.localeCompare(a.date));
+
+export const shippingStudy = `${results}/2026-12-15-shipping`;
+export const quoteRules = JSON.parse(read('showcase/shipping/quote.rules.json')).rules;
+export const quoteChecks = JSON.parse(isk('service-test', 'showcase/shipping',
+  'showcase/shipping/quote.rules.json')).cases;
+const shippingTrials = readdirSync(`${root}/${shippingStudy}`).filter(file => file.endsWith('.jsonl'))
+  .flatMap(file => read(`${shippingStudy}/${file}`).trim().split('\n').map(line => JSON.parse(line)));
+const groups = new Map();
+for (const row of shippingTrials) {
+  const {version} = row.benchmark;
+  if (row.benchmark.name !== 'shipping-maintenance' || !row.outcome.completed ||
+      typeof row.outcome.tests_passed !== 'boolean' ||
+      !Number.isInteger(row.measurements.correction_iterations)) throw Error('Invalid shipping trial');
+  const key = JSON.stringify([row.model.name, row.task.id, row.candidate, row.trial]);
+  if (!groups.has(key)) groups.set(key, new Map());
+  if (groups.get(key).has(version)) throw Error(`Duplicate shipping trial: ${key}`);
+  groups.get(key).set(version, row);
+}
+if (groups.size !== 32) throw Error('Expected 2 models × 2 tasks × 4 views × 2 repetitions');
+for (const [key, runs] of groups) {
+  if (!runs.has('1') || !runs.has('2') || !runs.has('3') ||
+      runs.get('2').model.configuration.max_tokens !== runs.get('3').model.configuration.max_tokens)
+    throw Error(`Unmatched shipping trial: ${key}`);
+}
+export const shipping = {
+  total: shippingTrials.length,
+  arms: [['3', 'Original task'], ['2', 'Explicit rules and calls']].map(([version, label]) => {
+    const rows = [...groups.values()].map(group => group.get(version));
+    return { label, count: rows.length, passed: rows.filter(r => r.outcome.tests_passed).length,
+      corrections: rows.reduce((sum,r) => sum + r.measurements.correction_iterations, 0) };
+  })
+};
 export const examples = [
   ['parcel', 'rate_band', 'weight_tier'],
   ['factorial', 'factorial', 'fact'],

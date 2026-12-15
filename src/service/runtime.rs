@@ -11,6 +11,7 @@ use tokio::io::AsyncWriteExt;
 use tokio::process::Command;
 use tokio::time::timeout;
 
+#[derive(Clone)]
 pub(super) struct Fields(BTreeMap<String, Value>);
 
 impl<'de> Deserialize<'de> for Fields {
@@ -146,14 +147,107 @@ pub(super) async fn invoke(
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct Case {
+    #[serde(skip)]
+    rule: Option<usize>,
     operation: String,
     input: Fields,
     expect: Fields,
 }
 
-pub(super) fn read_cases(file: &Path) -> Result<Vec<Case>, String> {
-    let cases: Vec<Case> = serde_json::from_str(&crate::read_source(file)?)
-        .map_err(|e| format!("{}: {e}", file.display()))?;
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Table {
+    operation: String,
+    rules: Vec<Rule>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Rule {
+    when: Fields,
+    expect: Fields,
+}
+
+fn expand(table: Table, contract: &Contract) -> Result<Vec<Case>, String> {
+    use isk::decision::{plan, Domain};
+    let op = contract.get(&table.operation).ok_or("unknown operation")?;
+    let mut domains = BTreeMap::new();
+    for (name, p) in &op.parameters {
+        let domain = match p.kind {
+            Scalar::Bool => Domain::Boolean,
+            Scalar::Text => Domain::Choices(
+                p.choices
+                    .clone()
+                    .ok_or_else(|| format!("`{name}` needs finite choices"))?,
+            ),
+            Scalar::U64 => {
+                let [min, max] = p.bounds.unwrap_or([0, u64::MAX]);
+                Domain::Integer(min, max)
+            }
+        };
+        domains.insert(name.clone(), domain);
+    }
+    for (index, rule) in table.rules.iter().enumerate() {
+        let expected = &rule.expect.0;
+        if expected.keys().ne(op.outputs.keys()) {
+            return Err(format!(
+                "rule {index}: expected exactly the output fields {:?}",
+                op.outputs.keys()
+            ));
+        }
+        for (name, out) in &op.outputs {
+            let value = &expected[name];
+            let valid = match out.kind {
+                Scalar::Bool => value.is_boolean(),
+                Scalar::Text => value.is_string(),
+                Scalar::U64 => value.is_u64(),
+            };
+            if !valid {
+                return Err(format!("rule {index}: wrong type for `{name}`"));
+            }
+        }
+    }
+    let rows = table
+        .rules
+        .iter()
+        .map(|rule| &rule.when.0)
+        .collect::<Vec<_>>();
+    let mut cases = Vec::new();
+    let mut issues = Vec::new();
+    for probe in plan(&domains, &rows)? {
+        if let [index] = probe.matches.as_slice() {
+            cases.push(Case {
+                rule: Some(*index),
+                operation: table.operation.clone(),
+                input: Fields(probe.input),
+                expect: table.rules[*index].expect.clone(),
+            });
+        } else {
+            issues.push(
+                json!({"code":if probe.matches.is_empty() {"gap"} else {"overlap"},
+                "input":probe.input,"rules":probe.matches}),
+            );
+        }
+    }
+    if !issues.is_empty() {
+        return Err(
+            json!({"schema_version":1,"ok":false,"operation":table.operation,
+            "error":"invalid decision table","issues":issues})
+            .to_string(),
+        );
+    }
+    Ok(cases)
+}
+
+pub(super) fn read_cases(file: &Path, contract: &Contract) -> Result<Vec<Case>, String> {
+    let source = crate::read_source(file)?;
+    if source.trim_start().starts_with('{') {
+        let table =
+            serde_json::from_str(&source).map_err(|e| format!("{}: {e}", file.display()))?;
+        return expand(table, contract);
+    }
+    let cases: Vec<Case> =
+        serde_json::from_str(&source).map_err(|e| format!("{}: {e}", file.display()))?;
     if cases.is_empty() {
         return Err("at least one service case is required".into());
     }
@@ -169,6 +263,10 @@ pub(super) fn test(contract: &Contract, worker: PathBuf, cases: Vec<Case>) -> Re
     let mut passed = true;
     for (index, case) in cases.into_iter().enumerate() {
         let mut report = json!({"index":index,"operation":case.operation});
+        if let Some(rule) = case.rule {
+            report["rule"] = json!(rule);
+            report["input"] = json!(case.input.0);
+        }
         let issue = match contract.get(&case.operation) {
             None => Some(
                 json!({"error":"unknown operation","available":contract.keys().collect::<Vec<_>>()}),

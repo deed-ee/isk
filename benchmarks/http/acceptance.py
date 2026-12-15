@@ -6,6 +6,7 @@ from http.client import HTTPConnection
 import itertools
 import json
 import os
+import shutil
 from pathlib import Path
 import signal
 import statistics
@@ -166,7 +167,39 @@ def feedback_checks(cli, url, work):
     expect(records[2]["detail"]["available"], ["checkout", "free_shipping", "quote"])
 
 
+def decision_checks(cli, work):
+    app = work / "decision"
+    shutil.copytree(SHIPPING, app)
+    rules = app / "quote.rules.json"
+    command = [cli, "service-test", app, rules]
+    good = json.loads(subprocess.check_output(command))
+    expect(len(good["cases"]), 48)
+    expect(sorted({case["rule"] for case in good["cases"]}), list(range(7)))
+
+    # One missing interval and one double match, diagnosed before worker build.
+    table = json.loads(rules.read_text())
+    table["rules"][5]["when"]["grams"] = [1000, 4999]
+    invalid = work / "invalid.json"
+    invalid.write_text(json.dumps(table))
+    result = subprocess.run([cli, "service-test", app, invalid], capture_output=True)
+    expect(result.returncode, 1)
+    issues = json.loads(result.stderr)["issues"]
+    expect(sorted({(i["code"], i["input"]["grams"], tuple(i["rules"])) for i in issues}),
+           [("gap", 5000, ()), ("overlap", 1000, (4, 5))])
+
+    pricing = app / "src/pricing.isk"
+    pricing.write_text(pricing.read_text().replace("grams <= 5000", "grams < 5000"))
+    expect(json.loads(subprocess.check_output(command[:-1]))["ok"], True)
+    result = subprocess.run(command, capture_output=True)
+    expect(result.returncode, 1)
+    failures = [case for case in json.loads(result.stdout)["cases"] if not case["ok"]]
+    expect(len(failures), 6)
+    expect(sorted({case["input"]["grams"] for case in failures}), [5000])
+    expect(sorted({case["rule"] for case in failures}), [2, 5])
+
+
 def scaffold_checks(cli, work):
+    decision_checks(cli, work)
     app = work / "shop"
     subprocess.check_output([cli, "new", app, "--service"])
     subprocess.check_output([cli, "test", app, "verify_total"])

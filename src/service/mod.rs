@@ -316,7 +316,8 @@ pub fn execute(cmd: &str, root: &Path, args: Vec<OsString>) -> Result<(), String
         }
         ("service-test", [] | [_]) => {
             let default = root.join("cases.json");
-            let cases = runtime::read_cases(args.first().map(Path::new).unwrap_or(&default))?;
+            let cases =
+                runtime::read_cases(args.first().map(Path::new).unwrap_or(&default), &contract)?;
             let temp = tempfile::tempdir().map_err(|e| e.to_string())?;
             compile(&program, &contract, temp.path())?;
             let passed = runtime::test(&contract, worker(temp.path()), cases)?;

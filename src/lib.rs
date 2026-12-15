@@ -1,3 +1,4 @@
+pub mod decision;
 mod feedback;
 pub mod project;
 pub use feedback::{diagnose, Diagnosis, Repair};

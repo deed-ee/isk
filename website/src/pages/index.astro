@@ -4,7 +4,7 @@ import '@fontsource/ibm-plex-mono/latin-400.css';
 import '../style.css';
 import Graph from '../Graph.astro';
 import Replay from '../Replay.astro';
-import { arms, examples, study } from '../data.mjs';
+import { arms, examples, study, shipping, shippingStudy, reports, quoteRules, quoteChecks } from '../data.mjs';
 import icon from '../../../assets/isk-icon.svg?url';
 const repo = 'https://github.com/deed-ee/isk';
 const source = `${repo}/blob/main/`;
@@ -84,11 +84,15 @@ cargo run --locked -- serve showcase/shipping`}</code></pre>
       <pre class="panel"><code>{`cargo run --locked -- service-spec showcase/shipping checkout
 cargo run --locked -- service-test showcase/shipping`}</code></pre>
       <h3>Change a rule without reading the whole app.</h3>
-      <p>Checkout builds one typed <code>Receipt</code>. Query the pricing module’s public functions, check independent function bodies for errors, then rerun tests whose inputs to verification changed.</p>
+      <p>Checkout builds one typed <code>Receipt</code>. Query the pricing module’s public functions, check independent function bodies for errors, then rerun tests affected by your edit.</p>
       <pre class="panel"><code>{`cargo run --locked -- interface showcase/shipping pricing
 cargo run --locked -- diagnose showcase/shipping
 cargo run --locked -- test showcase/shipping verify_checkout verify_free --incremental`}</code></pre>
       <p class="note">In a <a href={`${source}benchmarks/http/README.md#repair-feedback`}>scripted repair test ↗</a>, a client corrected four invalid fields in one round instead of four. This measures diagnostic feedback, not agent performance.</p>
+      <h3>What happens at exactly 5,000 grams?</h3>
+      <p>Change <code>grams &lt;= 5000</code> to <code>grams &lt; 5000</code> in the pricing module. The four original examples still pass. The <a href={`${source}showcase/shipping/quote.rules.json`}>decision table ↗</a> catches the price change at the boundary.</p>
+      <pre class="panel"><code>{`cargo run --locked -- service-test showcase/shipping showcase/shipping/quote.rules.json`}</code></pre>
+      <p class="note">Verified at site build: {quoteRules.length} rules, {quoteChecks.length} passing boundary checks. ISK checks the table for gaps and overlaps, then samples the implementation.</p>
       <div class="actions">
         <a class="button" href={`${source}docs/services.md`}>Build your own service ↗</a>
         <a href={`${source}showcase/shipping/src/pricing.isk`}>Read the pricing rules ↗</a>
@@ -97,6 +101,21 @@ cargo run --locked -- test showcase/shipping verify_checkout verify_free --incre
     <section id="research">
       <small>03 / Research</small>
       <h2>What did the tools change?</h2>
+      <div class="columns" id="shipping-study">
+        <div>
+          <h3>Did explicit business rules help?</h3>
+          <p>Two Qwen models changed shipping eligibility and express pricing. With the same output limit, adding a decision table and naming the calls to update reduced correction turns from {shipping.arms[0].corrections} to {shipping.arms[1].corrections}.</p>
+          <p class="note">Matched groups from {shipping.total} model trials, including a separate lower-limit baseline. Each group repeats two tasks across two ISK views, Rust and Python. Shorter ISK context did not consistently help.</p>
+          <a href={`${source}${shippingStudy}/README.md`}>Read the results and failed attempts ↗</a>
+        </div>
+        <div class="chart panel">
+          {shipping.arms.map(arm => <div>
+            <strong>{arm.label}</strong>
+            <div class="bar" style={`width:${100*arm.passed/arm.count}%`}></div>
+            <code>{arm.passed}/{arm.count} passed · {arm.corrections} correction turns</code>
+          </div>)}
+        </div>
+      </div>
       <div class="columns">
         <div>
           <h3>{reduction}% fewer tokens</h3>
@@ -115,6 +134,8 @@ cargo run --locked -- test showcase/shipping verify_checkout verify_free --incre
       <h3>Can types catch a bad transition?</h3>
       <p>In a separate controller experiment, both distinct types and a custom lint caught swapped arguments and a missing case. Only behavior tests caught a valid but incorrect next state.</p>
       <a href={`${source}docs/adr/0004-controller-domains.md`}>Reproduce the reference experiment ↗</a>
+      <h3>Research archive</h3>
+      <ul>{reports.map(report => <li><time class="note">{report.date}</time> · <a href={source+report.path}>{report.title} ↗</a></li>)}</ul>
     </section>
     <section id="start">
       <small>04 / Quick start</small>
