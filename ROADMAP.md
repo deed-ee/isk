@@ -37,10 +37,11 @@ milestone 3. Each milestone ends with a decision, not just an implementation.
 4. **Verification (D/F).** On seeded body changes compare focused-first
    versus full-first explicit tests. Record missed failures, total verified
    time and corrections; both arms finish with the same full suite.
-5. **Larger application (A/B/D/E/G).** Start with the [host-backed REST
-   controller](https://github.com/deed-ee/isk/issues/23): the host handles HTTP
-   and JSON, while ISK owns the transition. Use identical acceptance tests
-   for an equivalent reference service and report host costs separately.
+5. **Larger application (A/B/D/E/G).** The [host-backed REST
+   controller](docs/services.md) and Python reference share
+   [acceptance tests](benchmarks/http/README.md). Run controlled maintenance
+   trials for [#23](https://github.com/deed-ee/isk/issues/23) and report
+   host costs separately.
    Later, extract a local policy library and change its interface and consumer
    together to measure discovery and integration. Neither slice needs a registry.
 

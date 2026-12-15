@@ -973,6 +973,45 @@ pub fn compile(source: &str) -> Result<String, String> {
     Ok(generate(&CheckedProgram::new(source)?.program))
 }
 
+/// Build a one-call native adapter. Only resolved scalar exports can be invoked.
+/// The transport supplies the function name and arguments in declaration order.
+pub fn compile_scalar_worker(
+    program: &CheckedProgram<'_>,
+    exports: &[&str],
+) -> Result<String, String> {
+    use std::fmt::Write as _;
+    let mut rust = String::from(
+        "mod application {\n\
+         macro_rules! println { ($($arg:tt)*) => { eprintln!($($arg)*) } }\n",
+    );
+    rust.push_str(&generate(&program.program));
+    rust.push_str(
+        "pub(super) fn invoke() -> String {\n\
+         let mut args = std::env::args().skip(1);\n\
+         match args.next().as_deref() {\n",
+    );
+    for &name in exports {
+        let signature = program
+            .function_signature(name)
+            .map_err(|e| e.to_string())?;
+        if signature.result == Type::Unit {
+            return Err(format!("`{name}` must return u64 or bool"));
+        }
+        write!(rust, "Some({name:?}) => self::").unwrap();
+        emit_function_name(name, &mut rust);
+        rust.push('(');
+        for _ in &signature.params {
+            rust.push_str("args.next().unwrap().parse().unwrap(),");
+        }
+        rust.push_str(").to_string(),\n");
+    }
+    rust.push_str(
+        "_ => std::process::exit(2),\n}\n}\n}\n\
+         fn main() { println!(\"{}\", application::invoke()); }\n",
+    );
+    Ok(rust)
+}
+
 pub struct TestRoot<'a> {
     pub id: usize,
     pub name: &'a str,

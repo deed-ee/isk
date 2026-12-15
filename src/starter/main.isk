@@ -1,0 +1,11 @@
+fn total(price_cents: u64, quantity: u64) -> u64 {
+    price_cents * quantity
+}
+
+fn verify_total() -> bool {
+    total(250, 3) == 750
+}
+
+fn main() {
+    print(total(250, 3))
+}

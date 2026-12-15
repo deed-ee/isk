@@ -22,7 +22,7 @@ const reduction = Math.round(100 * (1 - arms[1].tokens / arms[0].tokens));
 <body>
   <header>
     <a class="brand" href="#top"><img src={icon} width="38" height="38" alt=""/>ISK</a>
-    <nav><a href="#demo">Playground</a><a href="#research">Research</a><a href="#docs">Docs</a></nav>
+    <nav><a href="#demo">Playground</a><a href="#services">Services</a><a href="#research">Research</a><a href="#docs">Docs</a></nav>
     <a href={repo}>GitHub ↗</a>
   </header>
   <main id="top">
@@ -66,8 +66,26 @@ const reduction = Math.round(100 * (1 - arms[1].tokens / arms[0].tokens));
       <p class="note">Precomputed with <code>isk inspect --json</code> and <code>isk rename</code> at site build time. <a href={`${source}docs/cli.md`}>CLI reference ↗</a></p>
       <Replay/>
     </section>
+    <section id="services">
+      <small>02 / HTTP services</small>
+      <h2>Run a shipping API.</h2>
+      <p>ISK calculates the price. The host checks JSON against the function signature and publishes an OpenAPI contract. Try a 1,001 g express shipment on a €50 order.</p>
+      <pre class="panel"><code>{`git clone ${repo}.git
+cd isk
+cargo run --locked -- serve showcase/shipping`}</code></pre>
+      <p class="note">With stable Rust installed, run the commands above. In a second terminal:</p>
+      <pre class="panel"><code>{`curl -sS http://127.0.0.1:8080/quote \\
+  -H 'Content-Type: application/json' \\
+  -d '{"grams":1001,"subtotal_cents":5000,"express":true}'
+# {"shipping_cents":1095}`}</code></pre>
+      <p>Switch <code>express</code> to <code>false</code>. Standard shipping is free at €50, so the same order returns zero cents.</p>
+      <div class="actions">
+        <a class="button" href={`${source}docs/services.md`}>Build your own service ↗</a>
+        <a href={`${source}showcase/shipping/src/main.isk`}>Read the pricing rules ↗</a>
+      </div>
+    </section>
     <section id="research">
-      <small>02 / Research</small>
+      <small>03 / Research</small>
       <h2>What did the tools change?</h2>
       <div class="columns">
         <div>
@@ -89,7 +107,7 @@ const reduction = Math.round(100 * (1 - arms[1].tokens / arms[0].tokens));
       <a href={`${source}docs/adr/0004-controller-domains.md`}>Reproduce the reference experiment ↗</a>
     </section>
     <section id="start">
-      <small>03 / Quick start</small>
+      <small>04 / Quick start</small>
       <h2>Try ISK locally.</h2>
       <p>Install stable Rust, then run the single-file bootstrap. The example prints <code>3628800</code>.</p>
       <pre class="panel"><code>{`git clone ${repo}.git

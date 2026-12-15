@@ -7,9 +7,15 @@ use std::process::{self, Command};
 use serde_json::json;
 use sha2::{Digest, Sha256};
 
+mod service;
+
 fn usage() -> &'static str {
     concat!(
-        "Usage: isk new <directory>\n",
+        "Usage: isk new <directory> [--service]\n",
+        "       isk serve <project-dir> [--bind IP:PORT]\n",
+        "       isk service-spec <project-dir>\n",
+        "       isk build-service <project-dir> <new-bundle-dir>\n",
+        "       isk serve-built <bundle-dir> [--bind IP:PORT]\n",
         "       isk check <file.isk|project-dir> [--diagnostics=tsv|--json]\n",
         "       isk build <file.isk|project-dir>\n",
         "       isk run <file.isk|project-dir>\n",
@@ -20,14 +26,23 @@ fn usage() -> &'static str {
     )
 }
 
-fn new_project(root: &Path) -> Result<(), String> {
+fn new_project(root: &Path, service: bool) -> Result<(), String> {
     let io_error = |path: &Path, error| format!("cannot create {}: {error}", path.display());
     fs::create_dir(root).map_err(|error| io_error(root, error))?;
     let src = root.join("src");
     fs::create_dir(&src).map_err(|error| io_error(&src, error))?;
     let entry = src.join("main.isk");
     let mut file = fs::File::create_new(&entry).map_err(|error| io_error(&entry, error))?;
-    file.write_all(b"fn main() {\n    print(42)\n}\n")
+    let source = if service {
+        let config = root.join("service.toml");
+        fs::File::create_new(&config)
+            .and_then(|mut f| f.write_all(include_bytes!("starter/service.toml")))
+            .map_err(|error| io_error(&config, error))?;
+        include_str!("starter/main.isk")
+    } else {
+        "fn main() {\n    print(42)\n}\n"
+    };
+    file.write_all(source.as_bytes())
         .map_err(|error| io_error(&entry, error))?;
     println!("{}", entry.display());
     Ok(())
@@ -308,10 +323,16 @@ fn execute() -> Result<(), String> {
         path
     };
     if command.as_deref() == Some("new") {
-        if args.next().is_some() {
-            return Err(usage().to_owned());
-        }
-        return new_project(&path);
+        return match args.next() {
+            None => new_project(&path, false),
+            Some(flag) if flag == "--service" && args.next().is_none() => new_project(&path, true),
+            _ => Err(usage().to_owned()),
+        };
+    }
+    if let Some(cmd @ ("serve" | "serve-built" | "service-spec" | "build-service")) =
+        command.as_deref()
+    {
+        return service::execute(cmd, &path, args.collect());
     }
     if command.as_deref() == Some("test") {
         let roots = args

@@ -25,3 +25,5 @@ jobs:
         run: python3 benchmarks/controller-types/compare.py
       - name: Check focused and full verification against seeded failures
         run: python3 benchmarks/verification/compare.py
+      - name: Test HTTP applications, service scaffolding and compiler-free deployment
+        run: python3 benchmarks/http/acceptance.py

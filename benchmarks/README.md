@@ -27,6 +27,10 @@ The [controller task catalog](controller-tasks.md) defines the first
 showcase-based bug fix, extension, and semantic refactor. These experiments
 are separate from the existing numerical reference runner.
 
+The [HTTP reference](http/README.md) exercises the controller over real
+loopback requests against both ISK and Python. It also checks deployment
+of a separately built ISK shipping service.
+
 ## Controller verification reference
 
 Run `python3 benchmarks/verification/compare.py` from the repository root.
