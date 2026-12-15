@@ -1,0 +1,122 @@
+---
+import '@fontsource-variable/space-grotesk/index.css';
+import '@fontsource/ibm-plex-mono/latin-400.css';
+import '../style.css';
+import Graph from '../Graph.astro';
+import { arms, examples, study } from '../data.mjs';
+import icon from '../../../assets/isk-icon.svg?url';
+const repo = 'https://github.com/deed-ee/isk';
+const source = `${repo}/blob/main/`;
+const reduction = Math.round(100 * (1 - arms[1].tokens / arms[0].tokens));
+---
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8"/>
+  <meta name="viewport" content="width=device-width, initial-scale=1"/>
+  <title>ISK — A programming language for AI agents</title>
+  <meta name="description" content="Inspect symbols, preview checked edits and explore ISK’s experiments in agent-native programming."/>
+  <link rel="icon" href={icon}/>
+</head>
+<body>
+  <header>
+    <a class="brand" href="#top"><img src={icon} width="38" height="38" alt=""/>ISK</a>
+    <nav><a href="#demo">Playground</a><a href="#research">Research</a><a href="#docs">Docs</a></nav>
+    <a href={repo}>GitHub ↗</a>
+  </header>
+  <main id="top">
+    <section class="hero">
+      <div>
+        <small>Experimental language</small>
+        <h1>A programming language for <em>AI agents.</em></h1>
+        <p>ISK lets agents ask the compiler where a symbol is used, preview a change and check it before writing a single byte.</p>
+        <div class="actions"><a class="button" href="#demo">Explore the demo ↓</a><a href="#start">Quick start →</a></div>
+      </div>
+      <Graph/>
+    </section>
+    <section id="demo">
+      <small>01 / Semantic playground</small>
+      <h2>See what the compiler sees.</h2>
+      <p>Switch examples or preview a rename. Highlights come from resolved references, including recursive calls.</p>
+      <div class="panel">
+        <div class="toolbar">
+          {examples.map(({file},i) => <button data-example={i} aria-pressed={i===0}>{file}.isk</button>)}
+        </div>
+        {examples.map(({fn, calls, pieces, renamed, replacement},i) =>
+          <article hidden={i!==0}>
+            {[pieces,renamed].map((parts,mode) =>
+              <div class="split" hidden={mode!==0}>
+                <pre><code>{parts.map((part,index) => index%2 ? <mark>{part}</mark> : part)}</code></pre>
+                <aside>
+                  <small>{mode ? '✓ Validated preview' : '✓ Checked symbol'}</small>
+                  <h3>{mode ? replacement : fn.name}</h3>
+                  <dl>
+                    <dt>Parameters</dt><dd>{fn.parameters.map(p=>`${p.name}: ${p.type}`).join(', ')}</dd>
+                    <dt>Returns</dt><dd>{fn.result}</dd>
+                    <dt>Call sites</dt><dd>{calls.length}</dd>
+                    <dt>Callers</dt><dd>{[...new Set(calls.map(c=>c.caller_name===fn.name && mode ? replacement : c.caller_name))].join(', ')}</dd>
+                  </dl>
+                  <button class="button">{mode ? '← Original source' : `Preview rename → ${replacement}`}</button>
+                </aside>
+              </div>)}
+          </article>)}
+      </div>
+      <p class="note">Precomputed with <code>isk inspect --json</code> and <code>isk rename</code> at site build time. <a href={`${source}docs/cli.md`}>CLI reference ↗</a></p>
+    </section>
+    <section id="research">
+      <small>02 / Research</small>
+      <h2>What did the tools change?</h2>
+      <div class="columns">
+        <div>
+          <h3>{reduction}% fewer tokens</h3>
+          <p>In a multi-caller rename, five sessions per group used the same model and targeted text search. One group could also inspect and rename symbols through ISK.</p>
+          <p class="note">Medians for one task and model. This measures tool access within ISK. In a separate repair task, the extra tools went unused and median tokens rose 4%.</p>
+          <a href={`${source}${study}/README.md`}>Protocol & raw runs ↗</a> · <a href={`${source}benchmarks/results/2026-11-22-controller/README.md`}>Repair study ↗</a>
+        </div>
+        <div class="chart panel">
+          {arms.map(arm => <div>
+            <strong>{arm.label}</strong>
+            <div class="bar" style={`width:${100*arm.tokens/Math.max(...arms.map(a=>a.tokens))}%`}></div>
+            <code>{arm.tokens.toLocaleString('en-US')} tokens · {arm.seconds}s · {arm.actions} actions · {arm.passed}/{arm.count} passed</code>
+          </div>)}
+        </div>
+      </div>
+      <h3>Can types catch a bad transition?</h3>
+      <p>In a separate controller experiment, both distinct types and a custom lint caught swapped arguments and a missing case. Only behavior tests caught a valid but incorrect next state.</p>
+      <a href={`${source}docs/adr/0004-controller-domains.md`}>Reproduce the reference experiment ↗</a>
+    </section>
+    <section id="start">
+      <small>03 / Quick start</small>
+      <h2>Try ISK locally.</h2>
+      <p>Install stable Rust, then run the single-file bootstrap. The example prints <code>3628800</code>.</p>
+      <pre class="panel"><code>{`git clone ${repo}.git
+cd isk
+cargo run --locked -- run examples/factorial.isk
+cargo run --locked -- inspect examples/factorial.isk factorial --json
+cargo run --locked -- rename examples/factorial.isk factorial fact`}</code></pre>
+      <nav id="docs" aria-label="Documentation">
+        {Object.entries({Vision:'docs/vision.md', Language:'docs/capabilities.md', Projects:'docs/projects.md', Architecture:'docs/architecture.md', Roadmap:'ROADMAP.md', Contribute:'CONTRIBUTING.md'}).map(([label,path])=>
+          <a href={source+path}>{label} ↗</a>)}
+      </nav>
+    </section>
+  </main>
+  <footer>ISK · Agents for Agents <a href={`${source}LICENSE`}>MIT License ↗</a></footer>
+  <script>
+    const tabs = document.querySelectorAll<HTMLButtonElement>('[data-example]');
+    const demos = document.querySelectorAll('article');
+    tabs.forEach((tab, i) => tab.onclick = () => {
+      tabs.forEach(t => t.setAttribute('aria-pressed', String(t === tab)));
+      demos.forEach((demo, j) => demo.hidden = i !== j);
+    });
+    demos.forEach(demo => {
+      const modes = demo.querySelectorAll<HTMLElement>('.split');
+      modes.forEach((mode,i) => mode.querySelector('button')!.onclick = () => {
+        mode.hidden = true;
+        const next = modes[1-i];
+        next.hidden = false;
+        next.querySelector('button')!.focus({preventScroll:true});
+      });
+    });
+  </script>
+</body>
+</html>

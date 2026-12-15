@@ -1,0 +1,17 @@
+{
+  "name": "isk-site",
+  "private": true,
+  "type": "module",
+  "engines": { "node": ">=24.14.0" },
+  "overrides": { "css-what": "8.1.0" },
+  "scripts": {
+    "dev": "astro dev",
+    "build": "astro build",
+    "preview": "astro preview"
+  },
+  "dependencies": {
+    "astro": "7.5.2",
+    "@fontsource-variable/space-grotesk": "^5.2.0",
+    "@fontsource/ibm-plex-mono": "^5.2.0"
+  }
+}

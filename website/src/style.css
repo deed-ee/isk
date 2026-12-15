@@ -1,0 +1,64 @@
+:root {
+  color-scheme: dark;
+  --mint:#65f1c8;
+  --line:#283d56;
+  --muted:#aec1da;
+  --mono:'IBM Plex Mono',monospace;
+  font: 17px/1.55 'Space Grotesk Variable',sans-serif;
+  background:#091321;
+  color:#f1f7ff;
+}
+* { box-sizing:border-box }
+[hidden] { display:none!important }
+body { max-width:1210px; margin:auto; padding:0 5% }
+header,footer,nav,.brand,.actions,.toolbar { display:flex; align-items:center; gap:1.6rem }
+header,footer { justify-content:space-between; padding:1.35rem 0 }
+header a { color:inherit }
+.brand { gap:.6rem; font-size:1.55rem; font-weight:700; letter-spacing:.04em }
+a { color:var(--mint); text-decoration:none }
+a:hover { text-decoration:underline; text-underline-offset:.25em }
+section,footer { border-top:1px solid var(--line); padding-block:4.7rem }
+.hero,.columns,.split { display:grid; grid-template-columns:1.12fr 1fr; align-items:center; gap:4% }
+.hero { padding-block:clamp(4rem,8vw,7.5rem) }
+small,code,pre,dd,.toolbar,footer { font-family:var(--mono) }
+small { font-size:.76rem; letter-spacing:.1em; color:var(--mint); text-transform:uppercase }
+h1,h2,h3 { letter-spacing:-.05em; line-height:1.06; margin:.9rem 0 }
+h1 { font-size:clamp(3rem,5.25vw,4.5rem) }
+h2 { font-size:clamp(2.2rem,4vw,3.35rem) }
+h3 { font-size:1.85rem }
+em { font-style:normal; color:var(--mint); white-space:nowrap }
+p { max-width:65ch; color:var(--muted); font-size:1.1rem }
+.note,footer { color:var(--muted); font-size:.9rem }
+.actions,.panel,#docs { margin-top:2rem }
+button { cursor:pointer; font:inherit; border:0; color:inherit; background:none }
+.button { display:inline-block; padding:.78rem 1.15rem; background:var(--mint); color:#091321; font:600 .94rem 'Space Grotesk Variable',sans-serif; border-radius:7px }
+.button:hover { background:#a1ffe3; text-decoration:none }
+.panel { background:#0e1c2f; border:1px solid var(--line); border-radius:14px; overflow:hidden }
+.toolbar { padding:0 1rem; gap:.3rem; font-size:.86rem; border-bottom:1px solid var(--line) }
+.toolbar button { padding:1rem .75rem; color:var(--muted); border-bottom:2px solid transparent }
+.toolbar button[aria-pressed=true] { border-color:var(--mint); color:var(--mint) }
+.split { align-items:stretch; gap:0; grid-template-columns:minmax(0,1.35fr) minmax(320px,1fr) }
+pre,aside,.chart { padding:clamp(1.2rem,3vw,2.4rem) }
+pre,pre.panel { background:#07101c; overflow:auto; line-height:1.7; font-size:.9rem; margin-bottom:0 }
+.split pre { margin:0 }
+mark { background:#153d40; color:var(--mint); outline:1px solid #296661; border-radius:3px }
+dl { display:grid; grid-template-columns:auto 1fr; gap:.55rem; font-size:.9rem; color:var(--muted); margin:1.2rem 0 1.7rem }
+dd { margin:0; text-align:right; color:white }
+.columns { margin:2rem 0 3rem }
+.chart { margin:0; font-size:.84rem }
+.chart strong { font-size:1rem }
+.chart>div+div { margin-top:2rem }
+.bar { height:.65rem; background:#8fa7c6; border-radius:3px; margin:.6rem 0 }
+.chart>div+div .bar { background:var(--mint) }
+#docs,.actions { flex-wrap:wrap }
+footer { padding-block:1.7rem }
+@media(max-width:800px) {
+  h1 { font-size:clamp(2rem,10.8vw,3.8rem) }
+  .hero,.columns,.split { grid-template-columns:100%; gap:1.5rem }
+  .hero svg { max-width:390px; margin:auto }
+  section,.hero { padding-block:3rem }
+  header { gap:.8rem; flex-wrap:wrap }
+  header nav { order:3; width:100%; justify-content:space-between }
+  nav,.actions { gap:1rem; font-size:.9rem }
+  .toolbar,.split pre,footer { font-size:.78rem }
+}

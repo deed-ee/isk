@@ -21,3 +21,5 @@ jobs:
         run: cargo test --locked --workspace
       - name: Smoke-test the numerical benchmark
         run: python3 benchmarks/pilot.py --task all --trials 1
+      - name: Compare controller domain checks
+        run: python3 benchmarks/controller-types/compare.py

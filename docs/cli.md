@@ -5,7 +5,7 @@ prints its path. The destination must not already exist and its parent
 must exist. Run the generated source with `isk run <path-to-main.isk>`.
 See the [project model](projects.md) for the minimal manifest format.
 
-`check`, `build`, `run`, and `inspect` also accept an explicit project
+Every `<file.isk>` below can also be an explicit project
 directory, using the entry declared in `isk.toml` or defaulting to
 `src/main.isk`. The manifest is optional. `check` supports the same
 source diagnostic flags as with a file; project-loading errors are plain text.

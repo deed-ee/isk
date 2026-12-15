@@ -9,7 +9,7 @@ belongs to ISK, not Cargo, an IDE, or an AI platform.
 `isk new <directory>` creates a new directory with a runnable `src/main.isk`.
 The parent must already exist; the command refuses existing destinations.
 It does not create a manifest, lockfile, cache, or agent-specific prompt file.
-`check`, `build`, `run`, and `inspect` accept an explicit project directory
+`check`, `build`, `run`, `inspect`, `rename`, `affected-tests` and `test` accept an explicit project directory
 or source file:
 
 ```sh
@@ -23,7 +23,7 @@ with an `isk.toml` manifest. The CLI regression suite runs both the controller
 and a generated starter.
 
 Without `isk.toml`, the loader resolves only `src/main.isk`. There is no
-ancestor or sibling search. Other source commands still take explicit files.
+ancestor or sibling search. Test roots are still named explicitly.
 See [ADR 0003](adr/0003-project-root.md).
 
 ## Optional manifest

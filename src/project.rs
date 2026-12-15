@@ -90,5 +90,6 @@ fn resolve_entry(base: &Path, entry: &Path) -> Result<PathBuf, String> {
             entry.display()
         ));
     }
-    Ok(actual)
+    // Validate the target but retain the final link for rename's symlink check.
+    Ok(entry)
 }
