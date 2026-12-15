@@ -126,6 +126,11 @@ language and tooling effects. No focused-selection advantage has been measured.
 
 ## History
 
+- [2026-12-15 shipping maintenance](results/2026-12-15-shipping/README.md):
+  96 constrained model trials comparing two ISK views, Rust and Python.
+  At the same larger output limit, explicit decision tables reduced observed
+  correction turns from 31 to 16 across the two models and all four arms.
+
 ![Median total tokens, text versus semantic arm: controller rename 2,012 vs 1,544; controller repair 1,988 vs 2,068; parcel rename 2,902 vs 1,710.](results/agent-pilot-tokens.svg)
 
 All 30 first submissions passed. Compare bars **within a task**: the parcel

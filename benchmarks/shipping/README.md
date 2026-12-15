@@ -50,7 +50,10 @@ python3 -B benchmarks/shipping/report.py first.jsonl second.jsonl
 ```
 
 Maximum 48 requests per batch. The estimate uses the listed token prices,
-request byte limit plus framing allowance, and 1,536 completion tokens.
+request byte limit plus framing allowance, and 1,536 completion tokens by
+default (version 1). Add `--structured` for version 2 (explicit decision
+tables, 4,096 tokens) or `--control` for version 3 (original tasks, 4,096).
+See [results](../results/2026-12-15-shipping/README.md) for all six batches.
 Keep partial logs on interruptions. Each JSONL row includes the exact initial
 prompt, provider usage, submitted edits and results in `outcome.notes`.
 Timings include API latency and verification. Build and runtime errors share

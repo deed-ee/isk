@@ -37,6 +37,17 @@ GUIDE = ("ISK: u64, bool, text; immutable let x = expr; final expression returns
          "In pricing use pub fn for exports and unqualified local calls. "
          "In main use pricing::name(...). Records require every field.")
 MAX_OUTPUT = 1536
+CONTRACTS = {
+    "weight": """Target signature in main and pricing: free_shipping(grams, subtotal_cents, express).
+main.free_shipping delegates to pricing.free_shipping. pricing.quote calls its local free_shipping.
+Decision table in priority order: express -> false; grams over 5000 -> false;
+otherwise true exactly when subtotal is at least 5000. Keep prices unchanged.""",
+    "premium": """Replace the old surcharge entirely. Decision table for premium(grams, express):
+standard any weight -> 0; express 1..5000 -> 500; express 5001..30000 -> 750.
+pricing.quote = 0 if free, else base_price + premium. checkout.shipping_cents = quote.
+checkout.premium_cents = pricing premium. checkout.total_cents = subtotal + quote.
+All existing checks remain valid; do not modify them.""",
+}
 MAX_BYTES = 16000
 TURNS = 3
 
@@ -79,9 +90,9 @@ def submit(files, answer):
     return candidate
 
 
-def request(model, messages):
+def request(model, messages, limit):
     body = json.dumps(dict(model=model, messages=messages, temperature=0,
-                           max_tokens=MAX_OUTPUT)).encode()
+                           max_tokens=limit)).encode()
     if len(body) > MAX_BYTES:
         raise RuntimeError("request byte limit")
     conn = http.client.HTTPSConnection("openai.inference.de-txl.ionos.com", timeout=90)
@@ -97,12 +108,14 @@ def request(model, messages):
         conn.close()
 
 
-def trial(model, task, arm, rep, revision):
+def trial(model, task, arm, rep, revision, version, limit):
     lang = "isk" if arm == "compact" else arm
     files = starter(lang)
     start = time.monotonic()
     view = compact(task, files) if arm == "compact" else files
     prompt = f"{lang}: {TASKS[task]}\n"
+    if version == "2":
+        prompt += CONTRACTS[task] + "\n"
     if lang == "isk":
         prompt += GUIDE + "\n"
     if arm == "compact":
@@ -116,7 +129,7 @@ def trial(model, task, arm, rep, revision):
         log = {}
         logs.append(log)
         try:
-            response = request(model, messages)
+            response = request(model, messages, limit)
             log["usage"] = response["usage"]
             answer = response["choices"][0]["message"]["content"] or ""
             log["answer"] = answer
@@ -145,11 +158,12 @@ def trial(model, task, arm, rep, revision):
     tool = {"isk": "isk 4ff8112 + rustc", "rust": "rustc", "python": "python3"}[lang]
     return {
         "schema_version": 2,
-        "benchmark": {"name": "shipping-maintenance", "version": "1", "revision": revision},
+        "benchmark": {"name": "shipping-maintenance", "version": version,
+                      "revision": revision},
         "task": {"id": task, "suite": "shipping", "language": lang, "toolchain": tool},
         "candidate": arm, "trial": rep, "environment": environment(),
         "model": {"name": model, "version": "IONOS hosted alias, snapshot undisclosed",
-                  "configuration": {"temperature": 0, "max_tokens": MAX_OUTPUT},
+                  "configuration": {"temperature": 0, "max_tokens": limit},
                   "tokenizer": "IONOS usage"},
         "measurements": {"input_tokens": tokens("prompt_tokens"),
                          "output_tokens": tokens("completion_tokens"),
@@ -171,6 +185,9 @@ def trial(model, task, arm, rep, revision):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--model", choices=RATES)
+    group = parser.add_mutually_exclusive_group()
+    group.add_argument("--structured", action="store_true", help="decision tables and 4096 output tokens")
+    group.add_argument("--control", action="store_true", help="original task and 4096 output tokens")
     args = parser.parse_args()
     paths = [Path(__file__), HERE / "verify.py", HERE.parent / "pilot.py", Path(ISK)]
     digest = hashlib.sha256()
@@ -189,11 +206,13 @@ def main():
     random.Random(1412).shuffle(jobs)
     price_in, price_out = RATES[args.model]
     # Reserve extra input tokens for chat framing. No retries on transport failures.
-    ceiling = len(jobs)*TURNS*((MAX_BYTES+1024)*price_in + MAX_OUTPUT*price_out)/1e6
-    if ceiling > 0.60:
+    version = "2" if args.structured else "3" if args.control else "1"
+    limit = MAX_OUTPUT if version == "1" else 4096
+    ceiling = len(jobs)*TURNS*((MAX_BYTES+1024)*price_in + limit*price_out)/1e6
+    if ceiling > 0.90:
         parser.error("per-batch price limit")
     for job in jobs:
-        row = trial(args.model, *job, digest.hexdigest())
+        row = trial(args.model, *job, digest.hexdigest(), version, limit)
         print(json.dumps(row, ensure_ascii=False), flush=True)
         if not row["outcome"]["completed"]:
             return 1
