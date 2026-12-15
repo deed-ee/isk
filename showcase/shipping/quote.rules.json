@@ -1,0 +1,12 @@
+{
+  "operation": "quote",
+  "rules": [
+    {"when": {"express": false, "subtotal_cents": [5000, 1000000000]}, "expect": {"shipping_cents": 0}},
+    {"when": {"express": false, "subtotal_cents": [0, 4999], "grams": [1, 1000]}, "expect": {"shipping_cents": 395}},
+    {"when": {"express": false, "subtotal_cents": [0, 4999], "grams": [1001, 5000]}, "expect": {"shipping_cents": 595}},
+    {"when": {"express": false, "subtotal_cents": [0, 4999], "grams": [5001, 30000]}, "expect": {"shipping_cents": 995}},
+    {"when": {"express": true, "grams": [1, 1000]}, "expect": {"shipping_cents": 895}},
+    {"when": {"express": true, "grams": [1001, 5000]}, "expect": {"shipping_cents": 1095}},
+    {"when": {"express": true, "grams": [5001, 30000]}, "expect": {"shipping_cents": 1495}}
+  ]
+}

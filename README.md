@@ -100,6 +100,7 @@ starting a server**, run:
 ```sh
 cargo run --locked -- service-spec showcase/shipping checkout
 cargo run --locked -- service-test showcase/shipping
+cargo run --locked -- service-test showcase/shipping showcase/shipping/quote.rules.json
 ```
 
 Start your own project with `cargo run --locked -- new shop --service`.

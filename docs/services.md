@@ -97,7 +97,7 @@ isk service-test showcase/shipping
 
 With an operation name, `service-spec` gives just its inputs, constraints,
 output types, function names and argument lists as versioned JSON. Use
-`isk inspect showcase/shipping shipping --json` for a specific function.
+`isk inspect showcase/shipping checkout --json` for a specific function.
 
 `service-test <project> [file]` defaults to `<project>/cases.json`. Provide
 a nonempty array of cases with an operation name, input and exact expected
@@ -124,6 +124,41 @@ For well-formed objects, HTTP 422 and offline input failures share one
 `issues` array. Each issue identifies a `field`, a `code` (`missing`,
 `unknown`, `type`, `range` or `choice`) and, for declared fields, the
 `expected` schema. Correct all reported fields together before retrying.
+
+## Decision tables
+
+Pass one object instead of an array to test a complete set of pricing rules:
+
+```sh
+isk service-test showcase/shipping showcase/shipping/quote.rules.json
+```
+
+The [quote table](../showcase/shipping/quote.rules.json) covers all valid
+inputs with seven disjoint rules. A smaller example for `free_shipping`:
+
+```json
+{
+  "operation": "free_shipping",
+  "rules": [
+    {"when": {"express": true}, "expect": {"eligible": false}},
+    {"when": {"express": false, "subtotal_cents": [0,4999]}, "expect": {"eligible": false}},
+    {"when": {"express": false, "subtotal_cents": [5000,1000000000]}, "expect": {"eligible": true}}
+  ]
+}
+```
+
+`when` combines constraints with AND. Omit an input to match its entire
+domain. Numbers match exactly or by inclusive `[low,high]`; booleans and
+text match exactly. Text inputs need explicit `choices` in `service.toml`.
+`expect` supplies all output fields with their checked types. Order gives
+no priority. A gap or overlap exits 1 before compilation with JSON on
+stderr including witness inputs and zero-based matching rule indexes.
+
+For a valid table the command tests both ends of each interval and every
+combination with boolean and text choices. The report on stdout includes
+`rule`, `input` and any differences. Limits: 256 rules and 256 generated
+cases per table. Coverage applies to the **table**; sampling cannot prove
+the program correct between boundaries. Keep example and regression tests.
 
 ## Examples
 
