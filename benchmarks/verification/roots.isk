@@ -1,0 +1,20 @@
+fn reset_after_trip(clear: bool) -> u64 {
+    let tripped = transition(2, 3, true);
+    transition(tripped, 4, clear)
+}
+
+fn blocked_reset() -> bool {
+    reset_after_trip(false) == 3
+}
+
+fn normal_start() -> bool {
+    advance(0, 0, true) == 1
+}
+
+fn clear_reset() -> bool {
+    reset_after_trip(true) == 4
+}
+
+fn blocked_ready() -> bool {
+    advance(1, 1, false) == 1
+}

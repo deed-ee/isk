@@ -173,6 +173,7 @@ cargo build --locked --bin isk
 cargo test --locked --workspace
 python3 benchmarks/pilot.py --task all --trials 1
 python3 benchmarks/controller-types/compare.py
+python3 benchmarks/verification/compare.py
 ```
 
 See the [controller domain experiment](docs/adr/0004-controller-domains.md)

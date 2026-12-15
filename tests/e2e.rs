@@ -400,6 +400,16 @@ fn cli_suggests_transitive_test_roots_or_requests_full_verification() {
             serde_json::json!({"scope": "full", "reason": "unknown-root"}),
         ),
         (
+            &["helper", "test_direct", "main"],
+            "scope\tfull\tinvalid-root",
+            serde_json::json!({"scope": "full", "reason": "invalid-root"}),
+        ),
+        (
+            &["helper", "bridge"],
+            "scope\tfull\tinvalid-root",
+            serde_json::json!({"scope": "full", "reason": "invalid-root"}),
+        ),
+        (
             &["helper", "test_independent"],
             "scope\tfull\tno-reachable-root",
             serde_json::json!({"scope": "full", "reason": "no-reachable-root"}),
