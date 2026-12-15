@@ -1,6 +1,6 @@
 # Bootstrap CLI reference
 
-For `new <dir> --service`, `serve`, `service-spec`, `build-service` and
+For `new <dir> --service`, `serve`, `service-spec`, `service-test`, `build-service` and
 `serve-built`, see [HTTP services](services.md). These commands take
 directories. The server defaults to `127.0.0.1:8080`.
 
@@ -23,11 +23,17 @@ input path gets its own build directory, so building `a/main.isk` and
 
 Build output stays in `.isk-build/` relative to the current working directory.
 
-The bootstrap supports `u64`, `bool`, functions, local `let`/`mut` bindings,
-arithmetic, comparisons, `if` expressions, calls, and `print` for integers and
-booleans. Integer overflow and division by zero panic explicitly rather than
+The bootstrap supports `u64`, `bool`, experimental `text`, functions, local
+`let`/`mut` bindings, arithmetic, comparisons, `if` expressions, calls and
+`print` for scalar values. Integer overflow and division by zero panic explicitly rather than
 inheriting Rust profile-dependent overflow behavior. See the
 [bootstrap ADR](adr/0001-mvp-language-subset.md) for language limits.
+
+`text` is immutable UTF-8. Literals are double-quoted and use JSON escaping.
+`==` compares exact contents, without normalization or case folding. Text
+can flow through arguments, bindings, branches and return values. Arithmetic,
+ordering, indexing and implicit conversions are unavailable. `text` remains
+a valid identifier outside type positions. See [ADR 0006](adr/0006-service-feedback.md).
 
 ## Structured diagnostics
 

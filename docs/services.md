@@ -7,6 +7,7 @@ the CLI once, or substitute `cargo run --locked --` for `isk` below.
 cargo install --locked --path .
 isk new shop --service
 isk test shop verify_total
+isk service-test shop
 isk service-spec shop
 isk serve shop
 ```
@@ -31,7 +32,7 @@ on Unix. `--bind 127.0.0.1:0` asks the OS for a free port; read the
 ## Expose a checked function
 
 In the project root, next to the optional `isk.toml`, create a regular
-`service.toml` file. Only functions listed here become POST routes.
+`service.toml` file. Only declared operations become POST routes.
 
 ```toml
 [post.total]
@@ -47,8 +48,9 @@ stay within their exact integer range. The host reserves `health`.
 
 The checked signature supplies all required input names, types and argument
 order. A request is a flat JSON object, including `{}` for a zero-argument
-function. Use JSON booleans for `bool`, integer literals for `u64`. Results
-must be `bool` or `u64`. The bootstrap still requires `fn main()`, but the
+function. Use JSON booleans for `bool`, integer literals for `u64` and
+strings for `text`. Result fields use the same scalar types.
+The bootstrap still requires `fn main()`, but the
 host invokes the exported function directly. Handler `print` output is
 discarded rather than mixed into the response.
 
@@ -57,6 +59,74 @@ emits OpenAPI 3.1 JSON without invoking rustc or opening a socket. Compare
 the spec before and after changes: a parameter rename changes a JSON key,
 and an exported function rename requires updating `service.toml`. Source
 commands such as `check` and `rename` operate on the entry file only.
+
+## One request, several fields
+
+Instead of `result`, map 1–16 response fields to functions. For example,
+the [shipping configuration](../showcase/shipping/service.toml) contains:
+
+```toml
+[post.checkout]
+bounds = { grams = [1, 30000], subtotal_cents = [0, 1000000000] }
+choices = { method = ["standard", "express"] }
+
+[post.checkout.fields]
+order_id = "reference"
+delivery = "delivery"
+shipping_cents = "shipping"
+total_cents = "total"
+```
+
+The host merges parameters by name and rejects conflicting types. Each
+function receives its own arguments in declaration order. The optional
+`choices` list restricts a text input to distinct exact values. A field
+mapping does not expose a separate route for the underlying function.
+All outputs run in one worker under one deadline; any failure discards
+the entire result. These are flat host objects, not ISK record types.
+
+```sh
+curl -sS http://127.0.0.1:8080/checkout \
+  -H 'Content-Type: application/json' \
+  -d '{"order_id":"Köln-42","grams":1001,"subtotal_cents":5000,"method":"express"}'
+# {"delivery":"Next day","order_id":"Köln-42","shipping_cents":1095,"total_cents":6095}
+```
+
+## Short feedback loop for agents
+
+```sh
+isk service-spec showcase/shipping checkout
+isk service-test showcase/shipping
+```
+
+With an operation name, `service-spec` gives just its inputs, constraints,
+output types, function names and argument lists as versioned JSON. Use
+`isk inspect showcase/shipping shipping --json` for a specific function.
+
+`service-test <project> [file]` defaults to `<project>/cases.json`. Provide
+a nonempty array of cases with an operation name, input and exact expected
+response. See the [complete fixture](../showcase/shipping/cases.json).
+
+```json
+[
+  {
+    "operation": "free_shipping",
+    "input": {"subtotal_cents": 5000, "express": false},
+    "expect": {"eligible": true}
+  }
+]
+```
+
+The command compiles once and runs the full batch without listening on a
+port. The JSON report preserves case order and zero-based indexes. Failed
+cases include input issues, unknown operations, worker failures or per-field
+output differences. Any failure exits 1. Malformed files and setup errors
+stop the command before the batch. HTTP framing, body limits and status
+codes still require the [HTTP acceptance suite](../benchmarks/http/README.md).
+
+For well-formed objects, HTTP 422 and offline input failures share one
+`issues` array. Each issue identifies a `field`, a `code` (`missing`,
+`unknown`, `type`, `range` or `choice`) and, for declared fields, the
+`expected` schema. Correct all reported fields together before retrying.
 
 ## Examples
 
@@ -69,8 +139,8 @@ commands such as `check` and `rename` operate on the entry file only.
 The [controller](../showcase/README.md) is a simulation. The client supplies
 the current state and retains the returned value. The HTTP boundary rejects
 unknown IDs; direct ISK calls retain the original fallback behavior.
-The [shipping policy](../showcase/shipping/src/main.isk) has two public
-operations and a private helper. Run its tests with:
+The [shipping policy](../showcase/shipping/src/main.isk) has three public
+operations. Run its internal tests with:
 
 ```sh
 isk test showcase/shipping verify_standard verify_express verify_free
@@ -87,7 +157,9 @@ The output directory must be new. Copy the entire directory to a compatible
 machine (same OS, CPU architecture and runtime libraries). It contains
 the host CLI, a native worker and their generated `contract.json`. Treat
 them as one trusted executable artifact; rebuild rather than editing
-the contract. No source, compiler, package download or external server
+the contract. The bundle format and worker protocol are internal: keep
+the bundled `isk` with its matching worker when upgrading. No source,
+compiler, package download or external server
 is needed at runtime.
 
 For a **Linux bundle compatible with Ubuntu 24.04**, build from the repository

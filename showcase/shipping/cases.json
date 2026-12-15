@@ -1,0 +1,22 @@
+[
+  {
+    "operation": "checkout",
+    "input": {"order_id":"Köln-42","grams":1001,"subtotal_cents":5000,"method":"express"},
+    "expect": {"order_id":"Köln-42","shipping_cents":1095,"total_cents":6095,"delivery":"Next day"}
+  },
+  {
+    "operation": "checkout",
+    "input": {"order_id":"Köln-43","grams":30000,"subtotal_cents":5000,"method":"standard"},
+    "expect": {"order_id":"Köln-43","shipping_cents":0,"total_cents":5000,"delivery":"3–5 days"}
+  },
+  {
+    "operation": "quote",
+    "input": {"grams":1000,"subtotal_cents":4999,"express":false},
+    "expect": {"shipping_cents":395}
+  },
+  {
+    "operation": "free_shipping",
+    "input": {"subtotal_cents":5000,"express":false},
+    "expect": {"eligible":true}
+  }
+]

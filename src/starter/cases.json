@@ -1,0 +1,7 @@
+[
+  {
+    "operation": "total",
+    "input": {"price_cents": 250, "quantity": 3},
+    "expect": {"total_cents": 750}
+  }
+]

@@ -1,0 +1,207 @@
+//! The HTTP host and offline fixtures use exactly the same request and worker path.
+use super::{Contract, Operation, Scalar};
+use serde::de::{Error, MapAccess, Visitor};
+use serde::{Deserialize, Deserializer};
+use serde_json::{json, Value};
+use std::collections::{BTreeMap, BTreeSet};
+use std::path::{Path, PathBuf};
+use std::process::Stdio;
+use std::time::Duration;
+use tokio::io::AsyncWriteExt;
+use tokio::process::Command;
+use tokio::time::timeout;
+
+pub(super) struct Fields(BTreeMap<String, Value>);
+
+impl<'de> Deserialize<'de> for Fields {
+    fn deserialize<D: Deserializer<'de>>(decoder: D) -> Result<Self, D::Error> {
+        struct Unique;
+        impl<'de> Visitor<'de> for Unique {
+            type Value = Fields;
+            fn expecting(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+                f.write_str("a JSON object")
+            }
+            fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<Fields, A::Error> {
+                let mut fields = BTreeMap::new();
+                while let Some((name, value)) = map.next_entry()? {
+                    if fields.insert(name, value).is_some() {
+                        return Err(A::Error::custom("duplicate field"));
+                    }
+                }
+                Ok(Fields(fields))
+            }
+        }
+        decoder.deserialize_map(Unique)
+    }
+}
+
+pub(super) enum Failure {
+    Invalid(Vec<Value>),
+    Worker,
+    Timeout,
+}
+
+impl Failure {
+    pub(super) fn detail(self) -> Value {
+        match self {
+            Self::Invalid(issues) => json!({"error":"invalid input","issues":issues}),
+            Self::Worker => json!({"error":"ISK handler failed"}),
+            Self::Timeout => json!({"error":"ISK handler timed out"}),
+        }
+    }
+}
+
+fn arguments(op: &Operation, Fields(fields): Fields) -> Result<Vec<u8>, Failure> {
+    let mut issues = Vec::new();
+    for (name, p) in &op.parameters {
+        let code = match (p.kind, fields.get(name)) {
+            (_, None) => "missing",
+            (Scalar::Bool, Some(Value::Bool(_))) => continue,
+            (Scalar::Text, Some(Value::String(s))) => {
+                if p.choices.as_ref().is_none_or(|values| values.contains(s)) {
+                    continue;
+                }
+                "choice"
+            }
+            (Scalar::U64, Some(v)) => match v.as_u64() {
+                None => "type",
+                Some(n) if p.bounds.is_some_and(|[min, max]| !(min..=max).contains(&n)) => "range",
+                Some(_) => continue,
+            },
+            _ => "type",
+        };
+        issues.push(json!({"field":name, "code":code, "expected":p.schema()}));
+    }
+    for name in fields
+        .keys()
+        .filter(|name| !op.parameters.contains_key(*name))
+    {
+        issues.push(json!({"field":name, "code":"unknown"}));
+    }
+    if !issues.is_empty() {
+        return Err(Failure::Invalid(issues));
+    }
+    let mut bytes = Vec::new();
+    for name in op.outputs.values().flat_map(|out| &out.args) {
+        let value = fields.get(name).ok_or(Failure::Worker)?;
+        let text = match value {
+            Value::String(s) => s.clone(),
+            _ => value.to_string(),
+        };
+        let len = u32::try_from(text.len()).map_err(|_| Failure::Worker)?;
+        bytes.extend(len.to_be_bytes());
+        bytes.extend(text.as_bytes());
+    }
+    Ok(bytes)
+}
+
+fn response(op: &Operation, mut bytes: &[u8]) -> Option<Value> {
+    let mut result = json!({});
+    for (key, out) in &op.outputs {
+        let size = u32::from_be_bytes(bytes.get(..4)?.try_into().ok()?) as usize;
+        let (frame, remaining) = bytes[4..].split_at_checked(size)?;
+        bytes = remaining;
+        let text = std::str::from_utf8(frame).ok()?;
+        result[key] = match out.kind {
+            Scalar::Text => json!(text),
+            Scalar::U64 => json!(text.parse::<u64>().ok()?),
+            Scalar::Bool => json!(text.parse::<bool>().ok()?),
+        };
+    }
+    bytes.is_empty().then_some(result)
+}
+
+pub(super) async fn invoke(
+    worker: &Path,
+    op: &Operation,
+    fields: Fields,
+) -> Result<Value, Failure> {
+    let input = arguments(op, fields)?;
+    let run = async {
+        let mut child = Command::new(worker)
+            .args(op.outputs.values().map(|out| &out.function))
+            .kill_on_drop(true)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .spawn()
+            .map_err(|_| Failure::Worker)?;
+        let mut stdin = child.stdin.take().ok_or(Failure::Worker)?;
+        stdin.write_all(&input).await.map_err(|_| Failure::Worker)?;
+        drop(stdin);
+        let output = child
+            .wait_with_output()
+            .await
+            .map_err(|_| Failure::Worker)?;
+        if !output.status.success() {
+            return Err(Failure::Worker);
+        }
+        response(op, &output.stdout).ok_or(Failure::Worker)
+    };
+    timeout(Duration::from_secs(2), run)
+        .await
+        .map_err(|_| Failure::Timeout)?
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct Case {
+    operation: String,
+    input: Fields,
+    expect: Fields,
+}
+
+pub(super) fn read_cases(file: &Path) -> Result<Vec<Case>, String> {
+    let cases: Vec<Case> = serde_json::from_str(&crate::read_source(file)?)
+        .map_err(|e| format!("{}: {e}", file.display()))?;
+    if cases.is_empty() {
+        return Err("at least one service case is required".into());
+    }
+    Ok(cases)
+}
+
+pub(super) fn test(contract: &Contract, worker: PathBuf, cases: Vec<Case>) -> Result<bool, String> {
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .map_err(|e| e.to_string())?;
+    let mut reports = Vec::new();
+    let mut passed = true;
+    for (index, case) in cases.into_iter().enumerate() {
+        let mut report = json!({"index":index,"operation":case.operation});
+        let issue = match contract.get(&case.operation) {
+            None => Some(
+                json!({"error":"unknown operation","available":contract.keys().collect::<Vec<_>>()}),
+            ),
+            Some(op) => match runtime.block_on(invoke(&worker, op, case.input)) {
+                Err(e) => Some(e.detail()),
+                Ok(actual) => {
+                    let expected = case.expect.0;
+                    let names = expected
+                        .keys()
+                        .chain(op.outputs.keys())
+                        .collect::<BTreeSet<_>>();
+                    let mut differences = Vec::new();
+                    for field in names {
+                        if expected.get(field) != actual.get(field) {
+                            differences.push(json!({"field":field,"expected":expected.get(field),"actual":actual.get(field)}));
+                        }
+                    }
+                    (!differences.is_empty())
+                        .then(|| json!({"error":"output mismatch","issues":differences}))
+                }
+            },
+        };
+        report["ok"] = json!(issue.is_none());
+        if let Some(detail) = issue {
+            passed = false;
+            report["detail"] = detail;
+        }
+        reports.push(report);
+    }
+    println!(
+        "{}",
+        json!({"schema_version":1,"ok":passed,"cases":reports})
+    );
+    Ok(passed)
+}

@@ -13,7 +13,8 @@ fn usage() -> &'static str {
     concat!(
         "Usage: isk new <directory> [--service]\n",
         "       isk serve <project-dir> [--bind IP:PORT]\n",
-        "       isk service-spec <project-dir>\n",
+        "       isk service-spec <project-dir> [operation]\n",
+        "       isk service-test <project-dir> [cases.json]\n",
         "       isk build-service <project-dir> <new-bundle-dir>\n",
         "       isk serve-built <bundle-dir> [--bind IP:PORT]\n",
         "       isk check <file.isk|project-dir> [--diagnostics=tsv|--json]\n",
@@ -38,6 +39,10 @@ fn new_project(root: &Path, service: bool) -> Result<(), String> {
         fs::File::create_new(&config)
             .and_then(|mut f| f.write_all(include_bytes!("starter/service.toml")))
             .map_err(|error| io_error(&config, error))?;
+        let cases = root.join("cases.json");
+        fs::File::create_new(&cases)
+            .and_then(|mut f| f.write_all(include_bytes!("starter/cases.json")))
+            .map_err(|error| io_error(&cases, error))?;
         include_str!("starter/main.isk")
     } else {
         "fn main() {\n    print(42)\n}\n"
@@ -329,8 +334,9 @@ fn execute() -> Result<(), String> {
             _ => Err(usage().to_owned()),
         };
     }
-    if let Some(cmd @ ("serve" | "serve-built" | "service-spec" | "build-service")) =
-        command.as_deref()
+    if let Some(
+        cmd @ ("serve" | "serve-built" | "service-spec" | "service-test" | "build-service"),
+    ) = command.as_deref()
     {
         return service::execute(cmd, &path, args.collect());
     }

@@ -1,19 +1,14 @@
-use super::{Contract, Operation};
+use super::{runtime, Contract};
 use axum::body::to_bytes;
 use axum::extract::{Path, Request, State};
 use axum::http::{header, StatusCode};
 use axum::routing::{get, post};
 use axum::{Json, Router};
-use serde::de::{Error, MapAccess, Visitor};
-use serde::Deserializer;
 use serde_json::{json, Value};
-use std::collections::BTreeMap;
 use std::net::SocketAddr;
 use std::path::PathBuf;
-use std::process::Stdio;
 use std::sync::Arc;
 use std::time::Duration;
-use tokio::process::Command;
 use tokio::sync::Semaphore;
 use tokio::time::timeout;
 
@@ -27,63 +22,6 @@ type Failure = (StatusCode, Json<Value>);
 
 fn error(status: StatusCode, message: impl Into<String>) -> Failure {
     (status, Json(json!({"error":message.into()})))
-}
-
-// Parsing directly into a map would silently keep the last duplicate.
-struct Fields;
-
-impl<'de> Visitor<'de> for Fields {
-    type Value = BTreeMap<String, Value>;
-
-    fn expecting(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
-        f.write_str("a JSON object")
-    }
-
-    fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<Self::Value, A::Error> {
-        let mut fields = BTreeMap::new();
-        while let Some((name, value)) = map.next_entry()? {
-            if fields.insert(name, value).is_some() {
-                return Err(A::Error::custom("duplicate field"));
-            }
-        }
-        Ok(fields)
-    }
-}
-
-fn arguments(op: &Operation, bytes: &[u8]) -> Result<Vec<String>, Failure> {
-    let mut decoder = serde_json::Deserializer::from_slice(bytes);
-    let mut fields = decoder
-        .deserialize_map(Fields)
-        .and_then(|fields| decoder.end().map(|_| fields))
-        .map_err(|e| error(StatusCode::BAD_REQUEST, e.to_string()))?;
-    let invalid = |msg| error(StatusCode::UNPROCESSABLE_ENTITY, msg);
-    let mut args = Vec::new();
-    for param in &op.parameters {
-        let name = &param.name;
-        let value = fields
-            .remove(name)
-            .ok_or_else(|| invalid(format!("missing field `{name}`")))?;
-        if param.boolean {
-            let flag = value
-                .as_bool()
-                .ok_or_else(|| invalid(format!("`{name}` must be boolean")))?;
-            args.push(flag.to_string());
-        } else {
-            let n = value
-                .as_u64()
-                .ok_or_else(|| invalid(format!("`{name}` must be a u64 integer")))?;
-            if let Some([min, max]) = param.bounds {
-                if !(min..=max).contains(&n) {
-                    return Err(invalid(format!("`{name}` must be in {min}..={max}")));
-                }
-            }
-            args.push(n.to_string());
-        }
-    }
-    if let Some(name) = fields.keys().next() {
-        return Err(invalid(format!("unknown field `{name}`")));
-    }
-    Ok(args)
 }
 
 async fn invoke(
@@ -116,33 +54,23 @@ async fn invoke(
                 "cannot read body within 16 KiB",
             )
         })?;
-    let args = arguments(op, &body)?;
+    let fields =
+        serde_json::from_slice(&body).map_err(|e| error(StatusCode::BAD_REQUEST, e.to_string()))?;
     let _slot = host
         .slots
         .try_acquire()
         .map_err(|_| error(StatusCode::SERVICE_UNAVAILABLE, "all workers busy"))?;
-    let mut command = Command::new(&host.worker);
-    command
-        .arg(name)
-        .args(args)
-        .kill_on_drop(true)
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::null());
-    let failed = || error(StatusCode::INTERNAL_SERVER_ERROR, "ISK handler failed");
-    let child = command.spawn().map_err(|_| failed())?;
-    let output = timeout(Duration::from_secs(2), child.wait_with_output())
+    runtime::invoke(&host.worker, op, fields)
         .await
-        .map_err(|_| error(StatusCode::GATEWAY_TIMEOUT, "ISK handler timed out"))?
-        .map_err(|_| failed())?;
-    if !output.status.success() {
-        return Err(failed());
-    }
-    let value: Value = serde_json::from_slice(&output.stdout).map_err(|_| failed())?;
-    if (op.boolean && !value.is_boolean()) || (!op.boolean && !value.is_u64()) {
-        return Err(failed());
-    }
-    Ok(Json(json!({(op.result.as_str()):value})))
+        .map(Json)
+        .map_err(|e| {
+            let status = match e {
+                runtime::Failure::Invalid(_) => StatusCode::UNPROCESSABLE_ENTITY,
+                runtime::Failure::Timeout => StatusCode::GATEWAY_TIMEOUT,
+                runtime::Failure::Worker => StatusCode::INTERNAL_SERVER_ERROR,
+            };
+            (status, Json(e.detail()))
+        })
 }
 
 async fn shutdown() {
