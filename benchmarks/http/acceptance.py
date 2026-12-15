@@ -111,9 +111,11 @@ def bundle_checks(cli, work):
     # Move the artifact and start with no Rust tools or source lookup.
     deploy = bundle.rename(work / "deployed")
     spec = json.loads(subprocess.check_output([cli, "service-spec", SHIPPING]))
-    expect(sorted(spec["paths"]), ["/free_shipping", "/quote"])
+    expect(sorted(spec["paths"]), ["/checkout", "/free_shipping", "/quote"])
     schema = spec["paths"]["/quote"]["post"]["requestBody"]["content"]["application/json"]["schema"]
     expect(schema["properties"]["grams"], {"type": "integer", "minimum": 1, "maximum": 30000})
+    method = spec["paths"]["/checkout"]["post"]["requestBody"]["content"]["application/json"]["schema"]
+    expect(method["properties"]["method"], {"type": "string", "enum": ["standard", "express"]})
     with server([deploy / cli.name, "serve-built", deploy, *BIND], dict(os.environ, PATH="")) as url:
         expect(request(url, "/openapi.json"), spec)
         order = {"subtotal_cents": 5000, "express": True}
@@ -121,30 +123,77 @@ def bundle_checks(cli, work):
         expect(request(url, "/quote", dict(order, grams=1001)), {"shipping_cents": 1095})
         request(url, "/quote", dict(order, grams=0), 422)
         request(url, "/base_price", {"grams": 10}, 404)
+        feedback_checks(cli, url, work)
         def quote(i):
             return request(url, "/quote", dict(order, grams=i, express=False))
         with ThreadPoolExecutor(4) as pool:
             expect(list(pool.map(quote, range(1, 13))), [{"shipping_cents": 0}] * 12)
 
 
+def feedback_checks(cli, url, work):
+    info = json.loads(subprocess.check_output([cli, "service-spec", SHIPPING, "checkout"]))
+    expect(info["outputs"]["total_cents"]["args"], ["subtotal_cents", "grams", "method"])
+    expect(info["inputs"]["method"]["choices"], ["standard", "express"])
+    report = json.loads(subprocess.check_output([cli, "service-test", SHIPPING]))
+    expect(report["ok"], True)
+    cases = json.loads((SHIPPING / "cases.json").read_text())
+    for case in cases:
+        expect(request(url, "/" + case["operation"], case["input"]), case["expect"])
+    reference = '注文 🚚 "A"\n\x00:123'
+    order = dict(cases[0]["input"], order_id=reference)
+    expect(request(url, "/checkout", order), dict(cases[0]["expect"], order_id=reference))
+    invalid = {"grams": 0, "subtotal_cents": False, "method": "air", "extra": 1}
+    quote = request(url, "/quote", {"grams": 0, "express": "true", "extra": 1}, 422)
+    expect([i["field"] for i in quote["issues"]], ["express", "grams", "subtotal_cents", "extra"])
+    detail = request(url, "/checkout", invalid, 422)
+    expect({i["field"]: i["code"] for i in detail["issues"]},
+           {"grams": "range", "subtotal_cents": "type", "method": "choice",
+            "order_id": "missing", "extra": "unknown"})
+    # A bad case must not hide a second mismatch or a subsequent passing case.
+    path = work / "mixed.json"
+    path.write_text(json.dumps([
+        dict(cases[0], input=invalid),
+        dict(cases[0], expect=dict(cases[0]["expect"], delivery="wrong", total_cents=0)),
+        dict(cases[0], operation="unknown"), cases[1],
+    ]))
+    run = subprocess.run([cli, "service-test", SHIPPING, path], capture_output=True)
+    expect(run.returncode, 1)
+    records = json.loads(run.stdout)["cases"]
+    expect([case["ok"] for case in records], [False, False, False, True])
+    expect(records[0]["detail"], detail)
+    expect([issue["field"] for issue in records[1]["detail"]["issues"]], ["delivery", "total_cents"])
+    expect(records[2]["detail"]["available"], ["checkout", "free_shipping", "quote"])
+
+
 def scaffold_checks(cli, work):
     app = work / "shop"
     subprocess.check_output([cli, "new", app, "--service"])
     subprocess.check_output([cli, "test", app, "verify_total"])
+    subprocess.check_output([cli, "service-test", app])
     with server([cli, "serve", app, *BIND]) as url:
         expect(request(url, "/total", {"quantity": 3, "price_cents": 250}), {"total_cents": 750})
     config = app / "service.toml"
     for invalid in ["[post.missing]", "[post.main]", "[post.total]\nbounds={foo=[0,1]}",
-                    "[post.total]\nbounds={quantity=[9,2]}"]:
+                    "[post.total]\nbounds={quantity=[9,2]}", "[post.total]\nchoices={quantity=['one']}",
+                    "[post.total]\nfields={price='total'}"]:
         config.write_text(invalid + '\nresult="value"\n')
         result = subprocess.run([cli, "service-spec", app], capture_output=True)
         if result.returncode != 1 or b"ISK-SERVICE-001" not in result.stderr:
             raise AssertionError(result)
-    config.write_text('[post.divide]\nresult="value"\n')
+    config.write_text('[post.summary.fields]\nfirst="first"\nsecond="second"\n')
+    (app / "src/main.isk").write_text(
+        "fn first(id: u64) -> u64 { id }\nfn second(id: text) -> text { id }\nfn main() {}")
+    conflict = subprocess.run([cli, "service-spec", app], capture_output=True)
+    if conflict.returncode != 1 or b"conflicting types" not in conflict.stderr:
+        raise AssertionError(conflict)
+    config.write_text('[post.divide]\nresult="value"\n[post.both.fields]\na="echo"\nb="divide"\n')
     (app / "src/main.isk").write_text(
         "fn divide(n: u64) -> u64 { let log = print(n); 12 / n }\n"
+        "fn echo(key: text) -> text { key }\n"
         "fn main() { print(1 / 0) }\n")
     with server([cli, "serve", app, *BIND]) as url:
+        failure = request(url, "/both", {"n": 0, "key": "hidden"}, 500)
+        expect(failure, {"error":"ISK handler failed"})
         request(url, "/divide", {"n": 0}, 500)
         expect(request(url, "/divide", {"n": 3}), {"value": 4})
 

@@ -8,6 +8,7 @@ use std::ops::Range;
 enum Type {
     U64,
     Bool,
+    Text,
     Unit,
 }
 
@@ -16,7 +17,16 @@ impl Type {
         match self {
             Type::U64 => "u64",
             Type::Bool => "bool",
+            Type::Text => "text",
             Type::Unit => "()",
+        }
+    }
+
+    fn backend_name(self) -> &'static str {
+        if self == Type::Text {
+            "&'isk str"
+        } else {
+            self.source_name()
         }
     }
 }
@@ -55,6 +65,7 @@ impl fmt::Display for Diagnostic {
 #[derive(Clone, Debug, PartialEq)]
 enum TokenKind {
     Ident(String),
+    Text(String),
     Number(u64),
     Fn,
     Let,
@@ -132,6 +143,38 @@ fn lex(source: &str) -> Result<Vec<Token>, Diagnostic> {
                 "bool" => TokenKind::Bool,
                 _ => TokenKind::Ident(word),
             }
+        } else if ch == '"' {
+            let mut escaped = false;
+            let mut end = None;
+            column += 1;
+            for (at, c) in chars.by_ref() {
+                column += 1;
+                if c == '\n' {
+                    break;
+                }
+                if c == '"' && !escaped {
+                    end = Some(at + 1);
+                    break;
+                }
+                escaped = c == '\\' && !escaped;
+            }
+            let end = end.ok_or_else(|| {
+                Diagnostic::new(
+                    "ISK-LEX-003",
+                    "unterminated text literal",
+                    line,
+                    token_column,
+                )
+            })?;
+            let text = serde_json::from_str(&source[offset..end]).map_err(|_| {
+                Diagnostic::new(
+                    "ISK-LEX-004",
+                    "invalid JSON escape or control character in text literal",
+                    line,
+                    token_column,
+                )
+            })?;
+            TokenKind::Text(text)
         } else if ch.is_ascii_digit() {
             let mut digits = String::from(ch);
             column += 1;
@@ -253,6 +296,7 @@ struct Expr {
 #[derive(Clone, Debug)]
 enum ExprKind {
     Number(u64),
+    Text(String),
     Bool(bool),
     Variable(String),
     Call(String, Vec<Expr>),
@@ -328,9 +372,10 @@ impl Parser {
         match token.kind {
             TokenKind::U64 => Ok(Type::U64),
             TokenKind::Bool => Ok(Type::Bool),
+            TokenKind::Ident(name) if name == "text" => Ok(Type::Text),
             _ => Err(Diagnostic::new(
                 "ISK-PARSE-001",
-                "expected type `u64` or `bool`",
+                "expected type `u64`, `bool` or `text`",
                 token.line,
                 token.column,
             )),
@@ -431,6 +476,7 @@ impl Parser {
         let token = self.advance().clone();
         let kind = match token.kind {
             TokenKind::Number(value) => ExprKind::Number(value),
+            TokenKind::Text(value) => ExprKind::Text(value),
             TokenKind::True => ExprKind::Bool(true),
             TokenKind::False => ExprKind::Bool(false),
             TokenKind::Ident(name) => {
@@ -691,6 +737,7 @@ impl Checker {
     ) -> Result<Type, Diagnostic> {
         match &expr.kind {
             ExprKind::Number(_) => Ok(Type::U64),
+            ExprKind::Text(_) => Ok(Type::Text),
             ExprKind::Bool(_) => Ok(Type::Bool),
             ExprKind::Variable(name) => scope.get(name).copied().ok_or_else(|| {
                 Diagnostic::new(
@@ -710,10 +757,10 @@ impl Checker {
                     ));
                 }
                 let ty = self.expression(&args[0], scope)?;
-                if !matches!(ty, Type::U64 | Type::Bool) {
+                if ty == Type::Unit {
                     return Err(Diagnostic::new(
                         "ISK-TYPE-004",
-                        "`print` supports `u64` and `bool`",
+                        "`print` supports `u64`, `bool` and `text`",
                         expr.line,
                         expr.column,
                     ));
@@ -789,9 +836,7 @@ impl Checker {
                     BinaryOp::Less | BinaryOp::LessEqual if left_type == Type::U64 => {
                         Ok(Type::Bool)
                     }
-                    BinaryOp::Equal if matches!(left_type, Type::U64 | Type::Bool) => {
-                        Ok(Type::Bool)
-                    }
+                    BinaryOp::Equal if left_type != Type::Unit => Ok(Type::Bool),
                     _ => Err(Diagnostic::new(
                         "ISK-TYPE-008",
                         "operator is not defined for these operand types",
@@ -844,6 +889,10 @@ fn generate(program: &Program) -> String {
     for function in &program.functions {
         output.push_str("fn ");
         emit_function_name(&function.name, &mut output);
+        if function.result == Type::Text || function.params.iter().any(|(_, ty)| *ty == Type::Text)
+        {
+            output.push_str("<'isk>");
+        }
         output.push('(');
         for (index, (name, ty)) in function.params.iter().enumerate() {
             if index != 0 {
@@ -851,12 +900,12 @@ fn generate(program: &Program) -> String {
             }
             emit_binding_name(name, &mut output);
             output.push_str(": ");
-            output.push_str(ty.source_name());
+            output.push_str(ty.backend_name());
         }
         output.push(')');
         if function.result != Type::Unit {
             output.push_str(" -> ");
-            output.push_str(function.result.source_name());
+            output.push_str(function.result.backend_name());
         }
         output.push(' ');
         emit_block(&function.body, &mut output, 0);
@@ -877,7 +926,11 @@ fn emit_block(block: &Block, output: &mut String, indent: usize) {
         emit_binding_name(&statement.name, output);
         if let Some(ty) = statement.annotation {
             output.push_str(": ");
-            output.push_str(ty.source_name());
+            output.push_str(if ty == Type::Text {
+                "&str"
+            } else {
+                ty.source_name()
+            });
         }
         output.push_str(" = ");
         emit_expr(&statement.value, output, indent + 4);
@@ -899,6 +952,7 @@ fn emit_expr(expr: &Expr, output: &mut String, indent: usize) {
             output.push_str("_u64");
         }
         ExprKind::Bool(value) => output.push_str(if *value { "true" } else { "false" }),
+        ExprKind::Text(value) => output.push_str(&format!("{value:?}")),
         ExprKind::Variable(name) => emit_binding_name(name, output),
         ExprKind::Call(name, args) if name == "print" => {
             output.push_str("println!(\"{}\", ");
@@ -973,8 +1027,8 @@ pub fn compile(source: &str) -> Result<String, String> {
     Ok(generate(&CheckedProgram::new(source)?.program))
 }
 
-/// Build a one-call native adapter. Only resolved scalar exports can be invoked.
-/// The transport supplies the function name and arguments in declaration order.
+/// One native worker per request. Names select checked functions; scalar values
+/// travel as length-prefixed UTF-8 frames, never in the process argument list.
 pub fn compile_scalar_worker(
     program: &CheckedProgram<'_>,
     exports: &[&str],
@@ -986,29 +1040,30 @@ pub fn compile_scalar_worker(
     );
     rust.push_str(&generate(&program.program));
     rust.push_str(
-        "pub(super) fn invoke() -> String {\n\
-         let mut args = std::env::args().skip(1);\n\
-         match args.next().as_deref() {\n",
+        "pub(super) fn invoke(name: &str, args: &mut impl Iterator<Item=String>) -> String {\n\
+         match name {\n",
     );
     for &name in exports {
         let signature = program
             .function_signature(name)
             .map_err(|e| e.to_string())?;
         if signature.result == Type::Unit {
-            return Err(format!("`{name}` must return u64 or bool"));
+            return Err(format!("`{name}` must return a scalar"));
         }
-        write!(rust, "Some({name:?}) => self::").unwrap();
+        write!(rust, "{name:?} => self::").unwrap();
         emit_function_name(name, &mut rust);
         rust.push('(');
-        for _ in &signature.params {
-            rust.push_str("args.next().unwrap().parse().unwrap(),");
+        for ty in &signature.params {
+            rust.push_str(if *ty == Type::Text {
+                "&args.next().unwrap(),"
+            } else {
+                "args.next().unwrap().parse().unwrap(),"
+            });
         }
         rust.push_str(").to_string(),\n");
     }
-    rust.push_str(
-        "_ => std::process::exit(2),\n}\n}\n}\n\
-         fn main() { println!(\"{}\", application::invoke()); }\n",
-    );
+    rust.push_str("_ => std::process::exit(2),\n}\n}\n}\n");
+    rust.push_str(include_str!("worker.rs.in"));
     Ok(rust)
 }
 

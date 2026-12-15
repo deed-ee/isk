@@ -39,7 +39,8 @@ def revision():
     files = [
         "Cargo.toml", "Cargo.lock", "rust-toolchain.toml", "src/lib.rs", "src/main.rs",
         "src/project.rs", "src/service/mod.rs", "src/service/http.rs",
-        "src/starter/main.isk", "src/starter/service.toml",
+        "src/service/runtime.rs", "src/worker.rs.in", "src/starter/main.isk", "src/starter/service.toml",
+        "src/starter/cases.json",
         "benchmarks/pilot.py", "benchmarks/result.schema.json", "benchmarks/README.md",
         "benchmarks/gcd/cases.json",
         *[

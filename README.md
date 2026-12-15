@@ -94,6 +94,14 @@ curl -sS http://127.0.0.1:8080/quote \
 # {"shipping_cents":1095}
 ```
 
+To inspect a checkout operation and verify all shipping cases **without
+starting a server**, run:
+
+```sh
+cargo run --locked -- service-spec showcase/shipping checkout
+cargo run --locked -- service-test showcase/shipping
+```
+
 Start your own project with `cargo run --locked -- new shop --service`.
 See [HTTP services](docs/services.md) for OpenAPI, tests, deployable
 bundles and Docker. The host is experimental and stateless.

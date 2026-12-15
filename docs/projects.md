@@ -27,7 +27,8 @@ ancestor or sibling search. Test roots are still named explicitly.
 See [ADR 0003](adr/0003-project-root.md).
 
 `isk new <directory> --service` adds a service example and an explicit
-`service.toml` export list. [Service commands](services.md) reuse the
+`service.toml` export list plus `cases.json` for offline verification.
+[Service commands](services.md) reuse the
 same single entry; normal source commands do not load host configuration.
 
 ## Optional manifest

@@ -1,9 +1,10 @@
 //! Experimental HTTP host. Only `service.toml` exports are callable.
 mod http;
+mod runtime;
 
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::ffi::OsString;
 use std::fs;
 use std::net::SocketAddr;
@@ -18,23 +19,75 @@ struct Config {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Export {
-    result: String,
+    result: Option<String>,
+    fields: Option<BTreeMap<String, String>>,
     #[serde(default)]
     bounds: BTreeMap<String, [u64; 2]>,
+    #[serde(default)]
+    choices: BTreeMap<String, Vec<String>>,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+enum Scalar {
+    U64,
+    Bool,
+    Text,
+}
+
+impl Scalar {
+    fn checked(ty: &str) -> Option<Self> {
+        match ty {
+            "u64" => Some(Self::U64),
+            "bool" => Some(Self::Bool),
+            "text" => Some(Self::Text),
+            _ => None,
+        }
+    }
+
+    fn schema(self) -> Value {
+        match self {
+            Self::Bool => json!({"type":"boolean"}),
+            Self::U64 => json!({"type":"integer","minimum":0,"maximum":u64::MAX}),
+            Self::Text => json!({"type":"string"}),
+        }
+    }
 }
 
 #[derive(Serialize, Deserialize)]
 struct Parameter {
-    name: String,
-    boolean: bool,
+    kind: Scalar,
+    #[serde(skip_serializing_if = "Option::is_none")]
     bounds: Option<[u64; 2]>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    choices: Option<Vec<String>>,
+}
+
+impl Parameter {
+    fn schema(&self) -> Value {
+        let mut schema = self.kind.schema();
+        if let Some([min, max]) = self.bounds {
+            schema["minimum"] = json!(min);
+            schema["maximum"] = json!(max);
+        }
+        if let Some(choices) = &self.choices {
+            schema["enum"] = json!(choices);
+        }
+        schema
+    }
+}
+
+#[derive(Serialize, Deserialize)]
+struct Output {
+    function: String,
+    args: Vec<String>,
+    kind: Scalar,
 }
 
 #[derive(Serialize, Deserialize)]
 struct Operation {
-    parameters: Vec<Parameter>,
-    result: String,
-    boolean: bool,
+    parameters: BTreeMap<String, Parameter>,
+    outputs: BTreeMap<String, Output>,
 }
 
 type Contract = BTreeMap<String, Operation>;
@@ -42,39 +95,79 @@ type Contract = BTreeMap<String, Operation>;
 fn resolve(program: &isk::CheckedProgram<'_>, config: Config) -> Result<Contract, String> {
     let mut contract = Contract::new();
     for (name, mut export) in config.post {
-        if name == "health" {
-            return Err("`health` is reserved for the host".into());
+        if name == "health"
+            || name.is_empty()
+            || !name.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'_')
+        {
+            return Err(format!("invalid or reserved route `{name}`"));
         }
-        let function = program.inspect_function(&name).map_err(|e| e.message())?;
-        if !matches!(function.result, "bool" | "u64") {
-            return Err(format!("`{name}` must return u64 or bool"));
-        }
-        if export.result.trim().is_empty() || export.result.chars().any(char::is_control) {
-            return Err(format!("invalid result field for `{name}`"));
-        }
-        let mut parameters = Vec::new();
-        for (field, ty) in function.parameters {
-            let bounds = export.bounds.remove(&field);
-            if let Some([min, max]) = bounds {
-                if ty != "u64" || min > max {
-                    return Err(format!("invalid bounds for `{name}.{field}`"));
-                }
+        let fields = match (export.result, export.fields) {
+            (Some(field), None) => BTreeMap::from([(field, name.clone())]),
+            (None, Some(fields)) if (1..=16).contains(&fields.len()) => fields,
+            _ => return Err(format!("`{name}` requires either result or 1..16 fields")),
+        };
+        let mut parameters = BTreeMap::<String, Parameter>::new();
+        let mut outputs = BTreeMap::new();
+        for (key, function) in fields {
+            if key.trim().is_empty() || key.chars().any(char::is_control) {
+                return Err(format!("invalid result field for `{name}`"));
             }
-            parameters.push(Parameter {
-                name: field,
-                boolean: ty == "bool",
-                bounds,
-            });
+            let info = program
+                .inspect_function(&function)
+                .map_err(|e| e.message())?;
+            let kind = Scalar::checked(info.result)
+                .ok_or_else(|| format!("`{function}` must return u64, bool or text"))?;
+            let mut args = Vec::new();
+            for (field, ty) in info.parameters {
+                let ty =
+                    Scalar::checked(ty).ok_or_else(|| format!("invalid parameter `{field}`"))?;
+                if let Some(previous) = parameters.get(&field) {
+                    if previous.kind != ty {
+                        return Err(format!(
+                            "conflicting types for shared input `{name}.{field}`"
+                        ));
+                    }
+                } else {
+                    let bounds = export.bounds.remove(&field);
+                    if bounds.is_some_and(|[min, max]| ty != Scalar::U64 || min > max) {
+                        return Err(format!("invalid bounds for `{name}.{field}`"));
+                    }
+                    let choices = export.choices.remove(&field);
+                    if choices.as_ref().is_some_and(|values| {
+                        ty != Scalar::Text
+                            || values.is_empty()
+                            || values.iter().collect::<BTreeSet<_>>().len() != values.len()
+                    }) {
+                        return Err(format!("invalid choices for `{name}.{field}`"));
+                    }
+                    parameters.insert(
+                        field.clone(),
+                        Parameter {
+                            kind: ty,
+                            bounds,
+                            choices,
+                        },
+                    );
+                }
+                args.push(field);
+            }
+            outputs.insert(
+                key,
+                Output {
+                    function,
+                    args,
+                    kind,
+                },
+            );
         }
-        if let Some(field) = export.bounds.keys().next() {
+        if let Some(field) = export.bounds.keys().chain(export.choices.keys()).next() {
             return Err(format!("unknown parameter `{name}.{field}`"));
         }
         contract.insert(
             name,
             Operation {
                 parameters,
-                result: export.result,
-                boolean: function.result == "bool",
+                outputs,
             },
         );
     }
@@ -82,15 +175,6 @@ fn resolve(program: &isk::CheckedProgram<'_>, config: Config) -> Result<Contract
         return Err("at least one [post.function] export is required".into());
     }
     Ok(contract)
-}
-
-fn scalar(boolean: bool, bounds: Option<[u64; 2]>) -> Value {
-    if boolean {
-        json!({"type":"boolean"})
-    } else {
-        let [min, max] = bounds.unwrap_or([0, u64::MAX]);
-        json!({"type":"integer","minimum":min,"maximum":max})
-    }
 }
 
 fn object(properties: BTreeMap<&str, Value>) -> Value {
@@ -107,13 +191,15 @@ fn openapi(contract: &Contract) -> Value {
         let input = object(
             op.parameters
                 .iter()
-                .map(|p| (p.name.as_str(), scalar(p.boolean, p.bounds)))
+                .map(|(field, p)| (field.as_str(), p.schema()))
                 .collect(),
         );
-        let output = object(BTreeMap::from([(
-            op.result.as_str(),
-            scalar(op.boolean, None),
-        )]));
+        let output = object(
+            op.outputs
+                .iter()
+                .map(|(field, out)| (field.as_str(), out.kind.schema()))
+                .collect(),
+        );
         paths[format!("/{name}")] = json!({"post": {
             "operationId": name,
             "requestBody":{"required":true,"content":input},
@@ -136,7 +222,13 @@ fn compile(
     contract: &Contract,
     dir: &Path,
 ) -> Result<(), String> {
-    let exports = contract.keys().map(String::as_str).collect::<Vec<_>>();
+    let exports = contract
+        .values()
+        .flat_map(|op| op.outputs.values())
+        .map(|output| output.function.as_str())
+        .collect::<BTreeSet<_>>()
+        .into_iter()
+        .collect::<Vec<_>>();
     let rust = isk::compile_scalar_worker(program, &exports)?;
     let temp = tempfile::tempdir().map_err(|e| e.to_string())?;
     super::compile_native(&rust, &temp.path().join("worker.rs"), &worker(dir))
@@ -162,8 +254,13 @@ pub fn execute(cmd: &str, root: &Path, args: Vec<OsString>) -> Result<(), String
     }
     let path = isk::project::application_entry(root)?;
     let source = super::read_source(&path)?;
-    let program =
-        isk::CheckedProgram::new(&source).map_err(|e| format!("{}: {e}", path.display()))?;
+    let program = isk::CheckedProgram::validate(&source).map_err(|e| {
+        if matches!(cmd, "service-spec" | "service-test") {
+            super::invalid_source_json(&path, e)
+        } else {
+            format!("{}: {e}", path.display())
+        }
+    })?;
     let config = root.join("service.toml");
     let fail = |msg: String| format!("{}: ISK-SERVICE-001: {msg}", config.display());
     if !fs::symlink_metadata(&config)
@@ -177,6 +274,32 @@ pub fn execute(cmd: &str, root: &Path, args: Vec<OsString>) -> Result<(), String
     let contract = resolve(&program, settings).map_err(fail)?;
     match (cmd, args.as_slice()) {
         ("service-spec", []) => println!("{}", openapi(&contract)),
+        ("service-spec", [name]) => {
+            let name = name.to_str().ok_or_else(super::usage)?;
+            let operation = contract.get(name).ok_or_else(|| {
+                json!({
+                    "schema_version":1,"ok":false,"error":"unknown operation",
+                    "available":contract.keys().collect::<Vec<_>>()
+                })
+                .to_string()
+            })?;
+            println!(
+                "{}",
+                json!({"schema_version":1,"ok":true,"post":format!("/{name}"),
+                "inputs":operation.parameters, "outputs":operation.outputs})
+            );
+        }
+        ("service-test", [] | [_]) => {
+            let default = root.join("cases.json");
+            let cases = runtime::read_cases(args.first().map(Path::new).unwrap_or(&default))?;
+            let temp = tempfile::tempdir().map_err(|e| e.to_string())?;
+            compile(&program, &contract, temp.path())?;
+            let passed = runtime::test(&contract, worker(temp.path()), cases)?;
+            drop(temp);
+            if !passed {
+                std::process::exit(1);
+            }
+        }
         ("build-service", [out]) => {
             let out = Path::new(out);
             let io = |e| format!("{}: {e}", out.display());

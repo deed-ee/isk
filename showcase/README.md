@@ -44,8 +44,10 @@ clear, moves the controller to Stopped (`4`).
 ## HTTP services
 
 `isk serve showcase/controller` exposes `POST /transition` over the same
-offline logic. `isk serve showcase/shipping` exposes `POST /quote` and
-`POST /free_shipping` from a separate [pricing policy](shipping/src/main.isk).
+offline logic. `isk serve showcase/shipping` exposes `POST /quote`,
+`POST /free_shipping` and `POST /checkout` from a separate
+[pricing policy](shipping/src/main.isk). `isk service-test showcase/shipping`
+checks the [response examples](shipping/cases.json) offline.
 See [requests, configuration and packaging](../docs/services.md).
 
 ## Capability stages

@@ -15,6 +15,22 @@ fn quote(grams: u64, subtotal_cents: u64, express: bool) -> u64 {
     }
 }
 
+fn reference(order_id: text) -> text {
+    order_id
+}
+
+fn delivery(method: text) -> text {
+    if method == "express" { "Next day" } else { "3–5 days" }
+}
+
+fn shipping(grams: u64, subtotal_cents: u64, method: text) -> u64 {
+    quote(grams, subtotal_cents, method == "express")
+}
+
+fn total(subtotal_cents: u64, grams: u64, method: text) -> u64 {
+    subtotal_cents + shipping(grams, subtotal_cents, method)
+}
+
 fn verify_free() -> bool {
     quote(30000, 5000, false) == 0
 }

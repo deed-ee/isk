@@ -31,6 +31,50 @@ impl TestDir {
 }
 
 #[test]
+fn text_values_preserve_unicode_escapes_and_symbol_identity() {
+    let dir = TestDir::new("text-values");
+    let source = r#"fn choose(a: text, b: text, flag: bool) -> text {
+    if flag { a } else { b }
+}
+fn main() {
+    let text: text = "🍵 choose(\"test\")\n";
+    let result = choose(text, "wrong", "ü" == "\u00fc");
+    print(result)
+}"#;
+    fs::write(dir.0.join("text.isk"), source).unwrap();
+    let output = dir.isk("run", "text.isk");
+    assert!(output.status.success(), "{output:?}");
+    assert_eq!(
+        String::from_utf8(output.stdout).unwrap(),
+        "🍵 choose(\"test\")\n\n"
+    );
+    let rename = dir.rename("text.isk", "choose", "pick");
+    assert_eq!(
+        String::from_utf8(rename.stdout).unwrap(),
+        source
+            .replace("fn choose(", "fn pick(")
+            .replace("= choose(", "= pick(")
+    );
+    for (expr, code) in [
+        (r#""a" == 1"#, "ISK-TYPE-007"),
+        (r#""a" + "b""#, "ISK-TYPE-008"),
+        (r#""bad\q""#, "ISK-LEX-004"),
+        (r#""open"#, "ISK-LEX-003"),
+    ] {
+        fs::write(
+            dir.0.join("text.isk"),
+            format!("fn main() {{ print({expr}) }}"),
+        )
+        .unwrap();
+        let err = dir.isk("check", "text.isk");
+        assert!(
+            !err.status.success() && String::from_utf8_lossy(&err.stderr).contains(code),
+            "{err:?}"
+        );
+    }
+}
+
+#[test]
 fn cli_runs_with_rust_keywords_as_binding_names() {
     let dir = TestDir::new("binding-names");
     fs::write(

@@ -17,6 +17,21 @@ Separate ISK-only checks run a relocated shipping bundle with empty PATH,
 compare OpenAPI against the source, make concurrent requests and exercise
 scaffolding, invalid exports and recovery from division by zero.
 
+## Repair feedback
+
+Run `python3 -B benchmarks/http/feedback.py http://127.0.0.1:8080` against
+`isk serve showcase/shipping`. To reproduce the first-error baseline,
+run the same script against a separate checkout of `8e5213d` with its
+matching compiler and shipping source. Use `cargo run --locked -- serve
+showcase/shipping` inside that checkout.
+
+The script sends `{"grams":0,"express":"true","extra":1}` to `/quote`.
+After each 422 it fixes **only named fields**, using known correct values
+and removing unknown keys. It requires the repaired request to return
+1095 cents. This deterministic policy is a diagnostic comparison, not a
+model run. An agent could also consult the schema and fix several fields
+without seeing every error. See [ADR 0006](../../docs/adr/0006-service-feedback.md).
+
 ## Pending maintenance trial (#23)
 
 Use the same task in fresh copies of each implementation:
