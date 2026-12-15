@@ -1,12 +1,12 @@
 # Agent-native libraries and package intelligence
 
-**Status: proposed.** The bootstrap checks one source file, requires `main`,
-resolves calls in a flat function namespace, and assigns snapshot-local IDs.
-There are no ISK modules, exports, packages, or dependency resolution yet.
+**Status: local modules experimental; packages proposed.** The bootstrap
+checks an entry and direct sibling imports with snapshot-local IDs.
+See [projects](projects.md) for the current limits.
 The Rust dependencies in `Cargo.toml` build the compiler; they are not ISK
 libraries or a trust signal for future ISK packages.
 
-## First slice: local libraries
+## Next experiment: local libraries
 
 Prototype one application and one local library in the controller showcase.
 Keep each module's private names local; consumers see only explicitly exported

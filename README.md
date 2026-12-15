@@ -22,7 +22,7 @@ is used, and whether a proposed change is valid.
   maintainable software, without sacrificing safety, determinism, or native
   performance.
 
-**Status: experimental bootstrap.** ISK has a working single-file compiler,
+**Status: experimental bootstrap.** ISK has a working compiler with local modules,
 function inspection, and validated rename previews. The current syntax is
 provisional. Rust is the bootstrap backend, not the language blueprint.
 
@@ -103,12 +103,24 @@ cargo run --locked -- service-test showcase/shipping
 ```
 
 Start your own project with `cargo run --locked -- new shop --service`.
+
+The checkout returns a named `Receipt` and imports pricing rules from a
+local module. To query its public API, collect independent diagnostics and
+reuse successful checks during edits:
+
+```sh
+cargo run --locked -- interface showcase/shipping pricing
+cargo run --locked -- diagnose showcase/shipping
+cargo run --locked -- test showcase/shipping verify_checkout verify_standard --incremental
+```
+
+See the [CLI guide](docs/cli.md) and [repair comparison](benchmarks/repair/README.md).
 See [HTTP services](docs/services.md) for OpenAPI, tests, deployable
 bundles and Docker. The host is experimental and stateless.
 
 ## Compiler architecture
 
-**Today.** The compiler parses and checks one source file. `check` does not
+**Today.** The compiler checks the entry and its explicit sibling modules. `check` does not
 invoke `rustc`; `build` and `run` use it to produce a native executable.
 
 ```mermaid
@@ -206,6 +218,7 @@ python3 benchmarks/pilot.py --task all --trials 1
 python3 benchmarks/controller-types/compare.py
 python3 benchmarks/verification/compare.py
 python3 benchmarks/http/acceptance.py
+python3 benchmarks/repair/compare.py
 ```
 
 See the [controller domain experiment](docs/adr/0004-controller-domains.md)

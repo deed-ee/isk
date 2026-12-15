@@ -86,8 +86,18 @@ struct Output {
 
 #[derive(Serialize, Deserialize)]
 struct Operation {
+    #[serde(default)]
+    record: bool,
     parameters: BTreeMap<String, Parameter>,
     outputs: BTreeMap<String, Output>,
+}
+
+impl Operation {
+    fn calls(&self) -> impl Iterator<Item = &Output> {
+        self.outputs
+            .values()
+            .take(if self.record { 1 } else { self.outputs.len() })
+    }
 }
 
 type Contract = BTreeMap<String, Operation>;
@@ -101,7 +111,9 @@ fn resolve(program: &isk::CheckedProgram<'_>, config: Config) -> Result<Contract
         {
             return Err(format!("invalid or reserved route `{name}`"));
         }
+        let record = export.fields.is_none() && export.result.is_none();
         let fields = match (export.result, export.fields) {
+            (None, None) => BTreeMap::from([(name.clone(), name.clone())]),
             (Some(field), None) => BTreeMap::from([(field, name.clone())]),
             (None, Some(fields)) if (1..=16).contains(&fields.len()) => fields,
             _ => return Err(format!("`{name}` requires either result or 1..16 fields")),
@@ -115,12 +127,20 @@ fn resolve(program: &isk::CheckedProgram<'_>, config: Config) -> Result<Contract
             let info = program
                 .inspect_function(&function)
                 .map_err(|e| e.message())?;
-            let kind = Scalar::checked(info.result)
-                .ok_or_else(|| format!("`{function}` must return u64, bool or text"))?;
+            let result_fields = if record {
+                if !(1..=16).contains(&info.result_fields.len()) {
+                    return Err(format!(
+                        "`{function}` must return a record with 1..16 fields or declare result"
+                    ));
+                }
+                info.result_fields
+            } else {
+                BTreeMap::from([(key, info.result)])
+            };
             let mut args = Vec::new();
             for (field, ty) in info.parameters {
                 let ty =
-                    Scalar::checked(ty).ok_or_else(|| format!("invalid parameter `{field}`"))?;
+                    Scalar::checked(&ty).ok_or_else(|| format!("invalid parameter `{field}`"))?;
                 if let Some(previous) = parameters.get(&field) {
                     if previous.kind != ty {
                         return Err(format!(
@@ -151,14 +171,18 @@ fn resolve(program: &isk::CheckedProgram<'_>, config: Config) -> Result<Contract
                 }
                 args.push(field);
             }
-            outputs.insert(
-                key,
-                Output {
-                    function,
-                    args,
-                    kind,
-                },
-            );
+            for (field, ty) in result_fields {
+                let kind = Scalar::checked(&ty)
+                    .ok_or_else(|| format!("`{function}` must return u64, bool or text"))?;
+                outputs.insert(
+                    field,
+                    Output {
+                        function: function.clone(),
+                        args: args.clone(),
+                        kind,
+                    },
+                );
+            }
         }
         if let Some(field) = export.bounds.keys().chain(export.choices.keys()).next() {
             return Err(format!("unknown parameter `{name}.{field}`"));
@@ -166,6 +190,7 @@ fn resolve(program: &isk::CheckedProgram<'_>, config: Config) -> Result<Contract
         contract.insert(
             name,
             Operation {
+                record,
                 parameters,
                 outputs,
             },
@@ -253,10 +278,10 @@ pub fn execute(cmd: &str, root: &Path, args: Vec<OsString>) -> Result<(), String
         return http::serve(address, contract, worker(root));
     }
     let path = isk::project::application_entry(root)?;
-    let source = super::read_source(&path)?;
+    let source = isk::project::load(&path)?;
     let program = isk::CheckedProgram::validate(&source).map_err(|e| {
         if matches!(cmd, "service-spec" | "service-test") {
-            super::invalid_source_json(&path, e)
+            super::invalid_source_json(&source, e)
         } else {
             format!("{}: {e}", path.display())
         }

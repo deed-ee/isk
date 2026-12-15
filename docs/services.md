@@ -58,26 +58,23 @@ discarded rather than mixed into the response.
 emits OpenAPI 3.1 JSON without invoking rustc or opening a socket. Compare
 the spec before and after changes: a parameter rename changes a JSON key,
 and an exported function rename requires updating `service.toml`. Source
-commands such as `check` and `rename` operate on the entry file only.
+commands such as `check` and `rename` include imported source in validation.
 
 ## One request, several fields
 
-Instead of `result`, map 1–16 response fields to functions. For example,
-the [shipping configuration](../showcase/shipping/service.toml) contains:
+Omit `result` and `fields` for a function returning a record with 1–16
+scalar fields. The [shipping configuration](../showcase/shipping/service.toml)
+invokes `checkout` once and derives the response schema from `Receipt`:
 
 ```toml
 [post.checkout]
 bounds = { grams = [1, 30000], subtotal_cents = [0, 1000000000] }
 choices = { method = ["standard", "express"] }
-
-[post.checkout.fields]
-order_id = "reference"
-delivery = "delivery"
-shipping_cents = "shipping"
-total_cents = "total"
 ```
 
-The host merges parameters by name and rejects conflicting types. Each
+Alternatively, map 1–16 keys to scalar functions using a table such as
+`[post.summary.fields]` with `shipping_cents = "quote"` and
+`free = "free_shipping"`. The host merges parameters by name and rejects conflicting types. Each
 function receives its own arguments in declaration order. The optional
 `choices` list restricts a text input to distinct exact values. A field
 mapping does not expose a separate route for the underlying function.

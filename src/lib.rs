@@ -1,32 +1,36 @@
+mod feedback;
 pub mod project;
+pub use feedback::{diagnose, Diagnosis, Repair};
 
 use std::collections::BTreeMap;
 use std::fmt;
 use std::ops::Range;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 enum Type {
     U64,
     Bool,
     Text,
+    Record(String),
     Unit,
 }
 
 impl Type {
-    fn source_name(self) -> &'static str {
+    fn source_name(&self) -> &str {
         match self {
             Type::U64 => "u64",
             Type::Bool => "bool",
             Type::Text => "text",
+            Type::Record(name) => name,
             Type::Unit => "()",
         }
     }
 
-    fn backend_name(self) -> &'static str {
-        if self == Type::Text {
-            "&'isk str"
-        } else {
-            self.source_name()
+    fn backend_name(&self) -> String {
+        match self {
+            Type::Text => "&'isk str".into(),
+            Type::Record(name) => format!("isk_record_{name}<'isk>"),
+            _ => self.source_name().into(),
         }
     }
 }
@@ -64,6 +68,7 @@ impl fmt::Display for Diagnostic {
 
 #[derive(Clone, Debug, PartialEq)]
 enum TokenKind {
+    Dot,
     Ident(String),
     Text(String),
     Number(u64),
@@ -199,6 +204,7 @@ fn lex(source: &str) -> Result<Vec<Token>, Diagnostic> {
         } else {
             column += 1;
             match ch {
+                '.' => TokenKind::Dot,
                 '(' => TokenKind::LParen,
                 ')' => TokenKind::RParen,
                 '{' => TokenKind::LBrace,
@@ -255,11 +261,16 @@ fn lex(source: &str) -> Result<Vec<Token>, Diagnostic> {
 
 #[derive(Clone, Debug)]
 struct Program {
+    records: BTreeMap<String, BTreeMap<String, Type>>,
     functions: Vec<Function>,
 }
 
 #[derive(Clone, Debug)]
 struct Function {
+    public: bool,
+    start: usize,
+    body_start: usize,
+    end: usize,
     name: String,
     name_offset: usize,
     params: Vec<(String, Type)>,
@@ -295,6 +306,8 @@ struct Expr {
 
 #[derive(Clone, Debug)]
 enum ExprKind {
+    Record(String, Vec<(String, Expr)>),
+    Field(Box<Expr>, String),
     Number(u64),
     Text(String),
     Bool(bool),
@@ -316,21 +329,125 @@ enum BinaryOp {
 }
 
 struct Parser {
+    module: Option<String>,
+    records: BTreeMap<String, BTreeMap<String, Type>>,
     tokens: Vec<Token>,
     current: usize,
 }
 
 impl Parser {
     fn new(tokens: Vec<Token>) -> Self {
-        Self { tokens, current: 0 }
+        Self {
+            tokens,
+            current: 0,
+            records: BTreeMap::new(),
+            module: None,
+        }
     }
 
     fn parse(mut self) -> Result<Program, Diagnostic> {
         let mut functions = Vec::new();
-        while !self.at(&TokenKind::Eof) {
+        let imports = self.imports()?;
+        while self.peek().kind == TokenKind::Ident("record".into()) {
+            let start = self.advance().clone();
+            let name = self.ident("expected record name")?;
+            if name == "text" || self.records.contains_key(&name) {
+                return Err(Diagnostic::new(
+                    "ISK-RECORD-001",
+                    format!("duplicate or reserved type `{name}`"),
+                    start.line,
+                    start.column,
+                ));
+            }
+            self.expect(&TokenKind::LBrace, "expected `{` after record name")?;
+            let mut fields = BTreeMap::new();
+            loop {
+                let at = self.peek().clone();
+                let field = self.ident("expected field name")?;
+                self.expect(&TokenKind::Colon, "expected `:` after field")?;
+                let ty = self.type_name()?;
+                if matches!(ty, Type::Record(_)) || fields.insert(field.clone(), ty).is_some() {
+                    return Err(Diagnostic::new(
+                        "ISK-RECORD-002",
+                        format!("expected unique scalar field `{field}`"),
+                        at.line,
+                        at.column,
+                    ));
+                }
+                if !self.consume(&TokenKind::Comma) || self.at(&TokenKind::RBrace) {
+                    break;
+                }
+            }
+            self.expect(&TokenKind::RBrace, "expected `}` after fields")?;
+            self.records.insert(name, fields);
+        }
+        while self.at(&TokenKind::Fn) {
             functions.push(self.function()?);
         }
-        Ok(Program { functions })
+        for module in imports {
+            let token = self.peek().clone();
+            if self.peek().kind != TokenKind::Ident("module".into()) {
+                return Err(Diagnostic::new(
+                    "ISK-MODULE-001",
+                    format!("missing module `{module}`"),
+                    token.line,
+                    token.column,
+                ));
+            }
+            self.advance();
+            if self.ident("expected module name")? != module {
+                return Err(Diagnostic::new(
+                    "ISK-MODULE-002",
+                    format!("expected module `{module}`"),
+                    token.line,
+                    token.column,
+                ));
+            }
+            self.expect(&TokenKind::Semicolon, "expected `;` after module name")?;
+            self.module = Some(module.clone());
+            while self.at(&TokenKind::Fn) || self.peek().kind == TokenKind::Ident("pub".into()) {
+                let public = !self.at(&TokenKind::Fn);
+                if public {
+                    self.advance();
+                }
+                let mut function = self.function()?;
+                if function.name == "main" {
+                    return Err(Diagnostic::new(
+                        "ISK-MODULE-003",
+                        "libraries cannot declare main",
+                        function.line,
+                        function.column,
+                    ));
+                }
+                function.public = public;
+                function.name = format!("{module}::{}", function.name);
+                functions.push(function);
+            }
+        }
+        self.expect(&TokenKind::Eof, "expected a function or end of file")?;
+        Ok(Program {
+            functions,
+            records: self.records,
+        })
+    }
+
+    fn imports(&mut self) -> Result<Vec<String>, Diagnostic> {
+        let mut imports = Vec::new();
+        while self.peek().kind == TokenKind::Ident("use".into()) {
+            let token = self.advance().clone();
+            let name = self.ident("expected module name")?;
+            if imports.contains(&name) {
+                return Err(Diagnostic::new(
+                    "ISK-MODULE-004",
+                    format!("duplicate import `{name}`"),
+                    token.line,
+                    token.column,
+                ));
+            }
+            self.expect(&TokenKind::Semicolon, "expected `;` after import")?;
+            imports.push(name);
+        }
+        Ok(imports)
     }
 
     fn function(&mut self) -> Result<Function, Diagnostic> {
@@ -355,8 +472,13 @@ impl Parser {
         } else {
             Type::Unit
         };
+        let body_start = self.peek().offset;
         let body = self.block()?;
         Ok(Function {
+            public: true,
+            start: start.offset,
+            body_start,
+            end: self.tokens[self.current - 1].offset + 1,
             name,
             name_offset,
             params,
@@ -373,9 +495,10 @@ impl Parser {
             TokenKind::U64 => Ok(Type::U64),
             TokenKind::Bool => Ok(Type::Bool),
             TokenKind::Ident(name) if name == "text" => Ok(Type::Text),
+            TokenKind::Ident(name) if self.records.contains_key(&name) => Ok(Type::Record(name)),
             _ => Err(Diagnostic::new(
                 "ISK-PARSE-001",
-                "expected type `u64`, `bool` or `text`",
+                "expected `u64`, `bool`, `text` or a declared record",
                 token.line,
                 token.column,
             )),
@@ -473,14 +596,63 @@ impl Parser {
     }
 
     fn primary(&mut self) -> Result<Expr, Diagnostic> {
+        let mut expr = self.atom()?;
+        while self.consume(&TokenKind::Dot) {
+            let token = self.peek().clone();
+            let name = self.ident("expected field after `.`")?;
+            expr = Expr {
+                line: token.line,
+                column: token.column,
+                offset: token.offset,
+                kind: ExprKind::Field(Box::new(expr), name),
+            };
+        }
+        Ok(expr)
+    }
+
+    fn atom(&mut self) -> Result<Expr, Diagnostic> {
         let token = self.advance().clone();
         let kind = match token.kind {
             TokenKind::Number(value) => ExprKind::Number(value),
             TokenKind::Text(value) => ExprKind::Text(value),
             TokenKind::True => ExprKind::Bool(true),
             TokenKind::False => ExprKind::Bool(false),
-            TokenKind::Ident(name) => {
-                if self.consume(&TokenKind::LParen) {
+            TokenKind::Ident(mut name) => {
+                if self.consume(&TokenKind::Colon) {
+                    if self.module.is_some() {
+                        return Err(Diagnostic::new(
+                            "ISK-MODULE-007",
+                            "library calls must be local",
+                            token.line,
+                            token.column,
+                        ));
+                    }
+                    self.expect(&TokenKind::Colon, "expected `::` for qualified calls")?;
+                    let at = self.peek().offset;
+                    let member = self.ident("expected function after `::`")?;
+                    if at != token.offset + name.len() + 2 || !self.at(&TokenKind::LParen) {
+                        return Err(Diagnostic::new(
+                            "ISK-MODULE-005",
+                            "use module::function(...) without spaces",
+                            token.line,
+                            token.column,
+                        ));
+                    }
+                    name = format!("{name}::{member}");
+                }
+                if self.records.contains_key(&name) && self.consume(&TokenKind::LBrace) {
+                    let mut fields = Vec::new();
+                    while !self.at(&TokenKind::RBrace) {
+                        let field = self.ident("expected field name")?;
+                        self.expect(&TokenKind::Colon, "expected `:` after field name")?;
+                        fields.push((field, self.expression()?));
+                        if !self.consume(&TokenKind::Comma) {
+                            break;
+                        }
+                    }
+                    self.expect(&TokenKind::RBrace, "expected `}` after record value")?;
+                    ExprKind::Record(name, fields)
+                } else if self.consume(&TokenKind::LParen) {
                     let mut args = Vec::new();
                     if !self.at(&TokenKind::RParen) {
                         loop {
@@ -491,6 +663,11 @@ impl Parser {
                         }
                     }
                     self.expect(&TokenKind::RParen, "expected `)` after arguments")?;
+                    if name != "print" {
+                        if let Some(module) = &self.module {
+                            name = format!("{module}::{name}");
+                        }
+                    }
                     ExprKind::Call(name, args)
                 } else {
                     ExprKind::Variable(name)
@@ -594,6 +771,7 @@ struct FunctionId(usize);
 
 #[derive(Clone)]
 struct FunctionSignature {
+    public: bool,
     id: FunctionId,
     params: Vec<Type>,
     result: Type,
@@ -601,20 +779,29 @@ struct FunctionSignature {
 
 impl FunctionSignature {
     fn is_test_root(&self) -> bool {
-        self.params.is_empty() && self.result == Type::Bool
+        self.public && self.params.is_empty() && self.result == Type::Bool
     }
 }
 
 fn check(program: &Program) -> Result<Checker, Diagnostic> {
+    let mut checker = declarations(program)?;
+    for (index, function) in program.functions.iter().enumerate() {
+        checker.function(index, function)?;
+    }
+    Ok(checker)
+}
+
+fn declarations(program: &Program) -> Result<Checker, Diagnostic> {
     let mut signatures = BTreeMap::new();
     for (index, function) in program.functions.iter().enumerate() {
         if signatures
             .insert(
                 function.name.clone(),
                 FunctionSignature {
+                    public: function.public,
                     id: FunctionId(index),
-                    params: function.params.iter().map(|(_, ty)| *ty).collect(),
-                    result: function.result,
+                    params: function.params.iter().map(|(_, ty)| ty.clone()).collect(),
+                    result: function.result.clone(),
                 },
             )
             .is_some()
@@ -635,13 +822,24 @@ fn check(program: &Program) -> Result<Checker, Diagnostic> {
             1,
         ));
     }
-    let mut checker = Checker {
+    Ok(Checker {
+        records: program.records.clone(),
         signatures,
         references: BTreeMap::new(),
         caller: FunctionId(0),
-    };
-    for (index, function) in program.functions.iter().enumerate() {
-        checker.caller = FunctionId(index);
+        suggestion: None,
+        module: None,
+    })
+}
+
+impl Checker {
+    fn function(&mut self, index: usize, function: &Function) -> Result<(), Diagnostic> {
+        self.caller = FunctionId(index);
+        self.module = function
+            .name
+            .split_once("::")
+            .map(|(module, _)| module.to_owned());
+        self.suggestion = None;
         if function.name == "main" && (!function.params.is_empty() || function.result != Type::Unit)
         {
             return Err(Diagnostic::new(
@@ -653,7 +851,7 @@ fn check(program: &Program) -> Result<Checker, Diagnostic> {
         }
         let mut scope = BTreeMap::new();
         for (name, ty) in &function.params {
-            if scope.insert(name.clone(), *ty).is_some() {
+            if scope.insert(name.clone(), ty.clone()).is_some() {
                 return Err(Diagnostic::new(
                     "ISK-SEMA-004",
                     format!("duplicate parameter `{name}`"),
@@ -662,7 +860,7 @@ fn check(program: &Program) -> Result<Checker, Diagnostic> {
                 ));
             }
         }
-        let actual = checker.block(&function.body, &mut scope)?;
+        let actual = self.block(&function.body, &mut scope)?;
         if actual != function.result {
             return Err(Diagnostic::new(
                 "ISK-TYPE-001",
@@ -676,11 +874,14 @@ fn check(program: &Program) -> Result<Checker, Diagnostic> {
                 function.column,
             ));
         }
+        Ok(())
     }
-    Ok(checker)
 }
 
 struct Checker {
+    module: Option<String>,
+    records: BTreeMap<String, BTreeMap<String, Type>>,
+    suggestion: Option<Repair>,
     signatures: BTreeMap<String, FunctionSignature>,
     references: BTreeMap<FunctionId, Vec<ResolvedCall>>,
     caller: FunctionId,
@@ -689,6 +890,7 @@ struct Checker {
 struct ResolvedCall {
     caller: FunctionId,
     offset: usize,
+    length: usize,
 }
 
 impl Checker {
@@ -699,7 +901,10 @@ impl Checker {
     ) -> Result<Type, Diagnostic> {
         for statement in &block.statements {
             let actual = self.expression(&statement.value, scope)?;
-            let ty = statement.annotation.unwrap_or(actual);
+            let ty = statement
+                .annotation
+                .clone()
+                .unwrap_or_else(|| actual.clone());
             if actual != ty {
                 return Err(Diagnostic::new(
                     "ISK-TYPE-002",
@@ -739,7 +944,52 @@ impl Checker {
             ExprKind::Number(_) => Ok(Type::U64),
             ExprKind::Text(_) => Ok(Type::Text),
             ExprKind::Bool(_) => Ok(Type::Bool),
-            ExprKind::Variable(name) => scope.get(name).copied().ok_or_else(|| {
+            ExprKind::Record(name, fields) => {
+                let mut missing = self.records[name].clone();
+                let mut errors = Vec::new();
+                for (field, value) in fields {
+                    let Some(expected) = missing.remove(field) else {
+                        errors.push(format!("unknown or duplicate `{field}`"));
+                        continue;
+                    };
+                    let actual = self.expression(value, scope)?;
+                    if actual != expected {
+                        errors.push(format!(
+                            "`{field}` expects {}, found {}",
+                            expected.source_name(),
+                            actual.source_name()
+                        ));
+                    }
+                }
+                errors.extend(missing.keys().map(|f| format!("missing `{f}`")));
+                if !errors.is_empty() {
+                    return Err(Diagnostic::new(
+                        "ISK-RECORD-003",
+                        format!("invalid `{name}`: {}", errors.join("; ")),
+                        expr.line,
+                        expr.column,
+                    ));
+                }
+                Ok(Type::Record(name.clone()))
+            }
+            ExprKind::Field(value, field) => {
+                let ty = self.expression(value, scope)?;
+                if let Type::Record(name) = &ty {
+                    if let Some(result) = self.records[name].get(field) {
+                        return Ok(result.clone());
+                    }
+                    self.suggestion =
+                        feedback::suggest(expr.offset, field, self.records[name].keys());
+                }
+                Err(Diagnostic::new(
+                    "ISK-RECORD-004",
+                    format!("`{}` has no field `{field}`", ty.source_name()),
+                    expr.line,
+                    expr.column,
+                ))
+            }
+            ExprKind::Variable(name) => scope.get(name).cloned().ok_or_else(|| {
+                self.suggestion = feedback::suggest(expr.offset, name, scope.keys());
                 Diagnostic::new(
                     "ISK-NAME-001",
                     format!("unknown variable `{name}`"),
@@ -757,7 +1007,7 @@ impl Checker {
                     ));
                 }
                 let ty = self.expression(&args[0], scope)?;
-                if ty == Type::Unit {
+                if matches!(ty, Type::Unit | Type::Record(_)) {
                     return Err(Diagnostic::new(
                         "ISK-TYPE-004",
                         "`print` supports `u64`, `bool` and `text`",
@@ -769,6 +1019,10 @@ impl Checker {
             }
             ExprKind::Call(name, args) => {
                 let Some(signature) = self.signatures.get(name).cloned() else {
+                    if self.module.is_none() {
+                        self.suggestion =
+                            feedback::suggest(expr.offset, name, self.signatures.keys());
+                    }
                     return Err(Diagnostic::new(
                         "ISK-NAME-002",
                         format!("unknown function `{name}`"),
@@ -776,6 +1030,14 @@ impl Checker {
                         expr.column,
                     ));
                 };
+                if self.module.is_none() && !signature.public {
+                    return Err(Diagnostic::new(
+                        "ISK-MODULE-006",
+                        format!("`{name}` is private"),
+                        expr.line,
+                        expr.column,
+                    ));
+                }
                 if args.len() != signature.params.len() {
                     return Err(Diagnostic::new(
                         "ISK-TYPE-005",
@@ -794,6 +1056,11 @@ impl Checker {
                     .push(ResolvedCall {
                         caller: self.caller,
                         offset: expr.offset,
+                        length: if self.module.is_some() {
+                            name.rsplit("::").next().unwrap().len()
+                        } else {
+                            name.len()
+                        },
                     });
                 for (arg, expected) in args.iter().zip(signature.params) {
                     let actual = self.expression(arg, scope)?;
@@ -872,6 +1139,10 @@ impl Checker {
 }
 
 fn emit_function_name(name: &str, output: &mut String) {
+    if let Some((module, item)) = name.split_once("::") {
+        output.push_str(&format!("isk_module_{}_{module}_{item}", module.len()));
+        return;
+    }
     // Keep Rust's keywords out of generated function names without changing ISK names.
     if name != "main" {
         output.push_str("isk_fn_");
@@ -886,10 +1157,19 @@ fn emit_binding_name(name: &str, output: &mut String) {
 
 fn generate(program: &Program) -> String {
     let mut output = String::from("// Generated by isk; do not edit.\n");
+    for (name, fields) in &program.records {
+        output.push_str(&format!("#[derive(Clone,Copy,PartialEq)] struct isk_record_{name}<'isk> {{ marker: std::marker::PhantomData<&'isk ()>,"));
+        for (field, ty) in fields {
+            output.push_str(&format!("field_{field}: {},", ty.backend_name()));
+        }
+        output.push_str("}\n");
+    }
     for function in &program.functions {
         output.push_str("fn ");
         emit_function_name(&function.name, &mut output);
-        if function.result == Type::Text || function.params.iter().any(|(_, ty)| *ty == Type::Text)
+        if std::iter::once(&function.result)
+            .chain(function.params.iter().map(|(_, ty)| ty))
+            .any(|ty| matches!(ty, Type::Text | Type::Record(_)))
         {
             output.push_str("<'isk>");
         }
@@ -900,12 +1180,12 @@ fn generate(program: &Program) -> String {
             }
             emit_binding_name(name, &mut output);
             output.push_str(": ");
-            output.push_str(ty.backend_name());
+            output.push_str(&ty.backend_name());
         }
         output.push(')');
         if function.result != Type::Unit {
             output.push_str(" -> ");
-            output.push_str(function.result.backend_name());
+            output.push_str(&function.result.backend_name());
         }
         output.push(' ');
         emit_block(&function.body, &mut output, 0);
@@ -924,13 +1204,9 @@ fn emit_block(block: &Block, output: &mut String, indent: usize) {
             "let "
         });
         emit_binding_name(&statement.name, output);
-        if let Some(ty) = statement.annotation {
+        if let Some(ty) = &statement.annotation {
             output.push_str(": ");
-            output.push_str(if ty == Type::Text {
-                "&str"
-            } else {
-                ty.source_name()
-            });
+            output.push_str(&ty.backend_name().replace("'isk", "'_"));
         }
         output.push_str(" = ");
         emit_expr(&statement.value, output, indent + 4);
@@ -947,6 +1223,22 @@ fn emit_block(block: &Block, output: &mut String, indent: usize) {
 
 fn emit_expr(expr: &Expr, output: &mut String, indent: usize) {
     match &expr.kind {
+        ExprKind::Record(name, fields) => {
+            output.push_str(&format!(
+                "(isk_record_{name} {{marker:std::marker::PhantomData,"
+            ));
+            for (field, value) in fields {
+                output.push_str(&format!("field_{field}: "));
+                emit_expr(value, output, indent);
+                output.push(',');
+            }
+            output.push_str("})");
+        }
+        ExprKind::Field(value, field) => {
+            output.push('(');
+            emit_expr(value, output, indent);
+            output.push_str(&format!(").field_{field}"));
+        }
         ExprKind::Number(value) => {
             output.push_str(&value.to_string());
             output.push_str("_u64");
@@ -1040,27 +1332,44 @@ pub fn compile_scalar_worker(
     );
     rust.push_str(&generate(&program.program));
     rust.push_str(
-        "pub(super) fn invoke(name: &str, args: &mut impl Iterator<Item=String>) -> String {\n\
+        "pub(super) fn invoke(name: &str, args: &mut impl Iterator<Item=String>) -> Vec<String> {\n\
          match name {\n",
     );
     for &name in exports {
         let signature = program
             .function_signature(name)
             .map_err(|e| e.to_string())?;
-        if signature.result == Type::Unit {
-            return Err(format!("`{name}` must return a scalar"));
+        if !signature.public || signature.result == Type::Unit {
+            return Err(format!(
+                "`{name}` must be public and return a scalar or record"
+            ));
         }
-        write!(rust, "{name:?} => self::").unwrap();
+        write!(rust, "{name:?} => {{").unwrap();
+        for (index, ty) in signature.params.iter().enumerate() {
+            if matches!(ty, Type::Record(_)) {
+                return Err(format!("`{name}` requires scalar inputs"));
+            }
+            write!(rust, "let arg{index}=args.next().unwrap();").unwrap();
+        }
+        rust.push_str("let result=self::");
         emit_function_name(name, &mut rust);
         rust.push('(');
-        for ty in &signature.params {
-            rust.push_str(if *ty == Type::Text {
-                "&args.next().unwrap(),"
+        for (index, ty) in signature.params.iter().enumerate() {
+            if *ty == Type::Text {
+                write!(rust, "&arg{index},").unwrap();
             } else {
-                "args.next().unwrap().parse().unwrap(),"
-            });
+                write!(rust, "arg{index}.parse().unwrap(),").unwrap();
+            }
         }
-        rust.push_str(").to_string(),\n");
+        rust.push_str("); vec![");
+        if let Type::Record(record) = &signature.result {
+            for field in program.program.records[record].keys() {
+                write!(rust, "result.field_{field}.to_string(),").unwrap();
+            }
+        } else {
+            rust.push_str("result.to_string()");
+        }
+        rust.push_str("]},\n");
     }
     rust.push_str("_ => std::process::exit(2),\n}\n}\n}\n");
     rust.push_str(include_str!("worker.rs.in"));
@@ -1098,7 +1407,7 @@ pub fn compile_test_harness<'a>(
     Ok((tests, rust))
 }
 
-/// A validated snapshot of one source file, independent of a frontend or backend.
+/// A validated source snapshot, independent of a frontend or backend.
 pub struct CheckedProgram<'a> {
     source: &'a str,
     program: Program,
@@ -1111,8 +1420,9 @@ pub struct FunctionInfo {
     /// Zero-based declaration order, scoped to this source file.
     pub id: usize,
     pub name: String,
-    pub parameters: Vec<(String, &'static str)>,
-    pub result: &'static str,
+    pub parameters: Vec<(String, String)>,
+    pub result: String,
+    pub result_fields: BTreeMap<String, String>,
     /// Half-open UTF-8 byte range of the declared name.
     pub declaration: Range<usize>,
     /// Half-open UTF-8 byte ranges of callee names, in source order.
@@ -1245,7 +1555,8 @@ impl<'a> CheckedProgram<'a> {
             tests.push(TestRoot {
                 id,
                 name: &function.name,
-                declaration: function.name_offset..function.name_offset + function.name.len(),
+                declaration: function.name_offset
+                    ..function.name_offset + function.name.rsplit("::").next().unwrap().len(),
             });
         }
         tests.sort_unstable_by_key(|test| test.id);
@@ -1254,23 +1565,43 @@ impl<'a> CheckedProgram<'a> {
         Ok(tests)
     }
 
+    pub fn module_exports(&self, module: &str) -> Vec<FunctionInfo> {
+        self.program
+            .functions
+            .iter()
+            .filter(|f| f.public && f.name.split_once("::").is_some_and(|(m, _)| m == module))
+            .filter_map(|f| self.inspect_function(&f.name).ok())
+            .collect()
+    }
+
     pub fn inspect_function<'n>(&self, name: &'n str) -> Result<FunctionInfo, UnknownFunction<'n>> {
         let signature = self.function_signature(name)?;
+        if !signature.public {
+            return Err(UnknownFunction(name));
+        }
         let function = &self.program.functions[signature.id.0];
-        let name_range = |offset| offset..offset + function.name.len();
+        let name_range = |offset| offset..offset + function.name.rsplit("::").next().unwrap().len();
         Ok(FunctionInfo {
             id: signature.id.0,
             name: function.name.clone(),
             parameters: function
                 .params
                 .iter()
-                .map(|(name, ty)| (name.clone(), ty.source_name()))
+                .map(|(name, ty)| (name.clone(), ty.source_name().into()))
                 .collect(),
-            result: signature.result.source_name(),
+            result: signature.result.source_name().into(),
+            result_fields: self
+                .program
+                .records
+                .get(signature.result.source_name())
+                .into_iter()
+                .flatten()
+                .map(|(field, ty)| (field.clone(), ty.source_name().into()))
+                .collect(),
             declaration: name_range(function.name_offset),
             calls: self
                 .references(signature.id)
-                .map(|call| name_range(call.offset))
+                .map(|call| call.offset..call.offset + call.length)
                 .collect(),
         })
     }
@@ -1280,11 +1611,10 @@ impl<'a> CheckedProgram<'a> {
         let signature = self
             .function_signature(name)
             .map_err(|error| error.to_string())?;
-        let name_len = self.program.functions[signature.id.0].name.len();
         Ok(self.references(signature.id).map(move |call| CallSite {
             caller_id: call.caller.0,
             caller_name: &self.program.functions[call.caller.0].name,
-            callee_range: call.offset..call.offset + name_len,
+            callee_range: call.offset..call.offset + call.length,
         }))
     }
 
@@ -1353,6 +1683,9 @@ impl<'a> CheckedProgram<'a> {
     }
 
     pub fn plan_rename(&self, from: &str, to: &str) -> Result<RenamePlan<'a>, String> {
+        if from.contains("::") {
+            return Err("ISK-EDIT-007: qualified rename requires a multi-file edit".into());
+        }
         for name in [from, to] {
             if matches!(name, "main" | "print") {
                 return Err(format!("ISK-EDIT-001: `{name}` is reserved"));

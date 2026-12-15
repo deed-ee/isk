@@ -26,10 +26,10 @@ cargo run --locked -- check examples/factorial.isk
 cargo run --locked -- run examples/factorial.isk
 ```
 
-The last command prints `3628800`. The current compiler handles one source file
-at a time, checks a small `u64`/`bool` language, and uses Rust to produce native
-executables. Function inspection and checked renames are working prototypes.
-Modules, package resolution, and MCP are planned, not available. See the
+The last command prints `3628800`. The compiler checks local modules, scalars
+and named records, and uses Rust to produce native executables. Function
+inspection and checked entry-file renames are working prototypes.
+Package resolution and MCP are planned. See the
 [CLI reference](docs/cli.md) and [roadmap](ROADMAP.md).
 If you use a coding agent, point it to [AGENTS.md](AGENTS.md) for
 repository-specific guidance.

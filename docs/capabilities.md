@@ -9,8 +9,8 @@ every future version of the language.
 
 | Area | Works today | Beyond today's boundary |
 |---|---|---|
-| Constructs and types | Implemented: single-file functions, calls, local bindings, `u64`, `bool`, unit, checked arithmetic, comparisons and `if`. Experimental: immutable `text` with exact equality. | Proposed: nominal domain types, inference alternatives, exhaustive matching and typed failures. No final syntax. |
-| Projects and modules | Implemented: `new`, `check DIR`, `run DIR` resolve the scaffold's `src/main.isk`; explicit-file commands remain available. | Designed: [project loader evolution](projects.md). No manifest required or interpreted, imports, multi-file visibility or workspace resolution. |
+| Constructs and types | Implemented: functions, calls, local bindings, `u64`, `bool`, unit, checked arithmetic, comparisons and `if`. Experimental: immutable `text` and named records with scalar fields. | Proposed: nominal domain types, inference alternatives, exhaustive matching and typed failures. No final syntax. |
+| Projects and modules | Optional manifest, direct sibling imports, private helpers and public interfaces. | [Project loader evolution](projects.md): nested imports and workspace resolution remain open. |
 | Libraries and packages | No ISK package manager; Cargo dependencies implement the bootstrap. | Designed: [local-first package stages](packages.md). Registry, lockfile resolution and update intelligence are not available. |
 | Semantic API | Experimental: checked snapshot, typed signatures, snapshot-local IDs, resolved calls, byte ranges, CLI JSON. | Designed: protocol-independent API consumers and read-only MCP adapter. Proposed: durable IDs and editable typed representation. |
 | Structured transformations | Experimental: checked single-function rename, plan, stale-snapshot rejection and atomic file replacement. | Proposed: structured construction, cross-file transactions and impact queries. No concurrent-writer guarantee. |

@@ -132,7 +132,8 @@ def bundle_checks(cli, work):
 
 def feedback_checks(cli, url, work):
     info = json.loads(subprocess.check_output([cli, "service-spec", SHIPPING, "checkout"]))
-    expect(info["outputs"]["total_cents"]["args"], ["subtotal_cents", "grams", "method"])
+    expect(info["outputs"]["total_cents"]["args"], ["order_id", "grams", "subtotal_cents", "method"])
+    expect(info["outputs"]["total_cents"]["function"], "checkout")
     expect(info["inputs"]["method"]["choices"], ["standard", "express"])
     report = json.loads(subprocess.check_output([cli, "service-test", SHIPPING]))
     expect(report["ok"], True)

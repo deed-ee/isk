@@ -6,6 +6,25 @@ belongs to ISK, not Cargo, an IDE, or an AI platform.
 
 ## Working today
 
+The [shipping app](../showcase/shipping/src/main.isk) starts with
+`use pricing;`. This loads only its sibling `pricing.isk`, which must start
+with `module pricing;`. Call `pub fn` exports as `pricing::quote(...)`.
+Helpers stay private. Libraries call local functions by unqualified name
+and cannot import other modules or declare `main`. No directory scan or
+package installation occurs. Module files must be regular files, not symlinks.
+
+After imports and before functions, declare named, immutable records:
+
+```isk
+record Receipt { order_id: text, total: u64 }
+fn amount(receipt: Receipt) -> u64 { receipt.total }
+fn main() { print(amount(Receipt { order_id: "A", total: 25 })) }
+```
+
+Fields must be scalar, each supplied exactly once. Field order is immaterial.
+Records with different names are distinct even with identical fields.
+The prototype shares entry record declarations across the checked snapshot.
+
 `isk new <directory>` creates a new directory with a runnable `src/main.isk`.
 The parent must already exist; the command refuses existing destinations.
 It does not create a manifest, lockfile, cache, or agent-specific prompt file.
@@ -62,7 +81,7 @@ A README is recommended, and `AGENTS.md` is never a build requirement.
 
 Add application/library kinds once libraries can omit `main`; add explicit
 local dependencies and members once module visibility and graph resolution
-exist. Additional `.isk` modules under `src/`, tests under `tests/`, an
+exist. Separate tests under `tests/`, an
 `isk.lock` for resolved dependencies, and a disposable `.isk/cache/` should
 arrive only with their consumers. Targets, build configuration, capability
 requirements, and verification policies should not become manifest fields

@@ -11,9 +11,10 @@ fn main() -> std::io::Result<()> {
     });
     let mut output = std::io::stdout().lock();
     for name in std::env::args().skip(1) {
-        let value = application::invoke(&name, &mut args);
-        output.write_all(&u32::try_from(value.len()).unwrap().to_be_bytes())?;
-        output.write_all(value.as_bytes())?;
+        for value in application::invoke(&name, &mut args) {
+            output.write_all(&u32::try_from(value.len()).unwrap().to_be_bytes())?;
+            output.write_all(value.as_bytes())?;
+        }
     }
     Ok(())
 }

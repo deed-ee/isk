@@ -14,6 +14,32 @@ directory, using the entry declared in `isk.toml` or defaulting to
 `src/main.isk`. The manifest is optional. `check` supports the same
 source diagnostic flags as with a file; project-loading errors are plain text.
 
+## Short feedback loops
+
+`isk diagnose <file.isk>` prints JSON on stdout (exit 1 for invalid source).
+After parsing and declaration checks succeed it reports the first error per
+function. `validated_edits` is one optional joint proposal for unambiguous
+nearby identifiers. The complete candidate passed type checking, not behavior
+tests. Nothing is written. Check `snapshot` against the same source revision
+(SHA-256 of entry bytes followed by a newline and each imported file in
+import order). Apply all edits in reverse byte order per path; `end` is
+exclusive. Recheck and run tests after editing.
+
+`isk interface showcase/shipping pricing` lists only exported signatures.
+`isk inspect showcase/shipping pricing::quote --json` includes file-local
+declaration and call spans. Plain text offsets refer to the joined snapshot.
+Rename supports entry functions only and fingerprints the entire snapshot.
+
+`isk test showcase/shipping verify_checkout verify_free --incremental` checks
+the whole program, then skips roots with matching successful local evidence.
+`tests` contains fresh executions; `reused` lists skipped names. The key
+includes the compiler, rustc version, path, interfaces and reachable bodies.
+Missing or unreadable evidence leads to a run. Use only in a trusted working
+directory; remove `.isk-build/test-evidence` to reset. Omit the flag for
+full verification, including CI. No native binary is reused.
+
+## Build and check
+
 `isk check <file.isk>` validates source without invoking `rustc` or writing
 build artifacts. `isk build <file.isk>` writes generated Rust and the native
 executable under `.isk-build/` and prints the executable's path. Each canonical
