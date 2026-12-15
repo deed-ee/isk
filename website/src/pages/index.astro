@@ -83,10 +83,15 @@ cargo run --locked -- serve showcase/shipping`}</code></pre>
       <p>Inspect just the checkout contract, then check every shipping example offline. ISK reports all invalid fields together and keeps testing after a failed case.</p>
       <pre class="panel"><code>{`cargo run --locked -- service-spec showcase/shipping checkout
 cargo run --locked -- service-test showcase/shipping`}</code></pre>
+      <h3>Change a rule without reading the whole app.</h3>
+      <p>Checkout builds one typed <code>Receipt</code>. Query the pricing module’s public functions, check independent function bodies for errors, then rerun tests whose inputs to verification changed.</p>
+      <pre class="panel"><code>{`cargo run --locked -- interface showcase/shipping pricing
+cargo run --locked -- diagnose showcase/shipping
+cargo run --locked -- test showcase/shipping verify_checkout verify_free --incremental`}</code></pre>
       <p class="note">In a <a href={`${source}benchmarks/http/README.md#repair-feedback`}>scripted repair test ↗</a>, a client corrected four invalid fields in one round instead of four. This measures diagnostic feedback, not agent performance.</p>
       <div class="actions">
         <a class="button" href={`${source}docs/services.md`}>Build your own service ↗</a>
-        <a href={`${source}showcase/shipping/src/main.isk`}>Read the pricing rules ↗</a>
+        <a href={`${source}showcase/shipping/src/pricing.isk`}>Read the pricing rules ↗</a>
       </div>
     </section>
     <section id="research">
@@ -114,7 +119,7 @@ cargo run --locked -- service-test showcase/shipping`}</code></pre>
     <section id="start">
       <small>04 / Quick start</small>
       <h2>Try ISK locally.</h2>
-      <p>Install stable Rust, then run the single-file bootstrap. The example prints <code>3628800</code>.</p>
+      <p>Install stable Rust, then run the example. It prints <code>3628800</code>.</p>
       <pre class="panel"><code>{`git clone ${repo}.git
 cd isk
 cargo run --locked -- run examples/factorial.isk

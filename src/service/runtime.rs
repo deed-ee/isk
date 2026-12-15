@@ -82,7 +82,7 @@ fn arguments(op: &Operation, Fields(fields): Fields) -> Result<Vec<u8>, Failure>
         return Err(Failure::Invalid(issues));
     }
     let mut bytes = Vec::new();
-    for name in op.outputs.values().flat_map(|out| &out.args) {
+    for name in op.calls().flat_map(|out| &out.args) {
         let value = fields.get(name).ok_or(Failure::Worker)?;
         let text = match value {
             Value::String(s) => s.clone(),
@@ -119,7 +119,7 @@ pub(super) async fn invoke(
     let input = arguments(op, fields)?;
     let run = async {
         let mut child = Command::new(worker)
-            .args(op.outputs.values().map(|out| &out.function))
+            .args(op.calls().map(|out| &out.function))
             .kill_on_drop(true)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())

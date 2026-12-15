@@ -1,34 +1,36 @@
-fn free_shipping(subtotal_cents: u64, express: bool) -> bool {
-    if express { false } else { 5000 <= subtotal_cents }
+use pricing;
+
+record Receipt {
+    order_id: text,
+    delivery: text,
+    shipping_cents: u64,
+    total_cents: u64,
 }
 
-fn base_price(grams: u64) -> u64 {
-    if grams <= 1000 { 395 } else { if grams <= 5000 { 595 } else { 995 } }
+fn free_shipping(subtotal_cents: u64, express: bool) -> bool {
+    pricing::free_shipping(subtotal_cents, express)
 }
 
 fn quote(grams: u64, subtotal_cents: u64, express: bool) -> u64 {
-    if free_shipping(subtotal_cents, express) {
-        0
-    } else {
-        let surcharge = if express { 500 } else { 0 };
-        base_price(grams) + surcharge
-    }
-}
-
-fn reference(order_id: text) -> text {
-    order_id
+    pricing::quote(grams, subtotal_cents, express)
 }
 
 fn delivery(method: text) -> text {
     if method == "express" { "Next day" } else { "3–5 days" }
 }
 
-fn shipping(grams: u64, subtotal_cents: u64, method: text) -> u64 {
-    quote(grams, subtotal_cents, method == "express")
+fn checkout(order_id: text, grams: u64, subtotal_cents: u64, method: text) -> Receipt {
+    let cost = quote(grams, subtotal_cents, method == "express");
+    Receipt {
+        order_id: order_id,
+        delivery: delivery(method),
+        shipping_cents: cost,
+        total_cents: subtotal_cents + cost,
+    }
 }
 
-fn total(subtotal_cents: u64, grams: u64, method: text) -> u64 {
-    subtotal_cents + shipping(grams, subtotal_cents, method)
+fn verify_checkout() -> bool {
+    checkout("Köln-42", 1001, 5000, "express").total_cents == 6095
 }
 
 fn verify_free() -> bool {

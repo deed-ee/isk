@@ -9,9 +9,3 @@ bounds = { subtotal_cents = [0, 1000000000] }
 [post.checkout]
 bounds = { grams = [1, 30000], subtotal_cents = [0, 1000000000] }
 choices = { method = ["standard", "express"] }
-
-[post.checkout.fields]
-order_id = "reference"
-delivery = "delivery"
-shipping_cents = "shipping"
-total_cents = "total"

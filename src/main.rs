@@ -7,6 +7,7 @@ use std::process::{self, Command};
 use serde_json::json;
 use sha2::{Digest, Sha256};
 
+mod incremental;
 mod service;
 
 fn usage() -> &'static str {
@@ -18,12 +19,14 @@ fn usage() -> &'static str {
         "       isk build-service <project-dir> <new-bundle-dir>\n",
         "       isk serve-built <bundle-dir> [--bind IP:PORT]\n",
         "       isk check <file.isk|project-dir> [--diagnostics=tsv|--json]\n",
+        "       isk diagnose <file.isk|project-dir>\n",
+        "       isk interface <file.isk|project-dir> <module>\n",
         "       isk build <file.isk|project-dir>\n",
         "       isk run <file.isk|project-dir>\n",
         "       isk inspect <file.isk|project-dir> <function> [--callers|--json]\n",
         "       isk rename <file.isk|project-dir> <old-name> <new-name> [--plan | --apply <snapshot>]\n",
         "       isk affected-tests <file.isk|project-dir> <changed-function> [<test-root> ...] [--json]\n",
-        "       isk test <file.isk|project-dir> <test-root> ..."
+        "       isk test <file.isk|project-dir> <test-root> ... [--incremental]"
     )
 }
 
@@ -58,7 +61,7 @@ fn read_source(path: &Path) -> Result<String, String> {
 }
 
 fn compile_file(path: &Path) -> Result<String, String> {
-    let source = read_source(path)?;
+    let source = isk::project::load(path)?;
     isk::compile(&source).map_err(|error| format!("{}: {error}", path.display()))
 }
 
@@ -75,8 +78,10 @@ fn tsv_field(text: &str) -> String {
 }
 
 fn check_file(path: &Path, tsv: bool) -> Result<(), String> {
-    let source = read_source(path)?;
-    isk::check_source(&source).map_err(|diagnostic| {
+    let source = isk::project::load(path)?;
+    isk::check_source(&source).map_err(|mut diagnostic| {
+        let (path, line) = source.location(diagnostic.line);
+        diagnostic.line = line;
         if tsv {
             format!(
                 "error\t{}\t{}\t{}\t{}\t{}",
@@ -96,21 +101,22 @@ fn check_file(path: &Path, tsv: bool) -> Result<(), String> {
     Ok(())
 }
 
-fn invalid_source_json(path: &Path, diagnostic: isk::Diagnostic) -> String {
+fn invalid_source_json(source: &isk::project::Sources, diagnostic: isk::Diagnostic) -> String {
+    let (path, line) = source.location(diagnostic.line);
     json!({
         "schema_version": 1, "ok": false,
         "error": {
             "code": diagnostic.code, "message": diagnostic.message,
-            "path": path.to_string_lossy(), "line": diagnostic.line,
+            "path": path.to_string_lossy(), "line": line,
             "column": diagnostic.column
         }
     })
     .to_string()
 }
 
-fn inspect_json(path: &Path, source: &str, name: &str) -> Result<(), String> {
-    let program =
-        isk::CheckedProgram::validate(source).map_err(|error| invalid_source_json(path, error))?;
+fn inspect_json(path: &Path, source: &isk::project::Sources, name: &str) -> Result<(), String> {
+    let program = isk::CheckedProgram::validate(source)
+        .map_err(|error| invalid_source_json(source, error))?;
     let function = program.inspect_function(name).map_err(|error| {
         json!({
             "schema_version": 1, "ok": false,
@@ -136,18 +142,33 @@ fn inspect_json(path: &Path, source: &str, name: &str) -> Result<(), String> {
             })
         })
         .collect();
-    println!(
-        "{}",
-        json!({
-            "schema_version": 1, "ok": true,
-            "function": {
-                "id": function.id, "name": function.name, "parameters": parameters,
-                "result": function.result,
-                "declaration": {"start": function.declaration.start, "end": function.declaration.end}
-            },
-            "calls": calls
-        })
-    );
+    let mut report = json!({
+        "schema_version": 1, "ok": true,
+        "function": {
+            "id": function.id, "name": function.name, "parameters": parameters,
+            "result": function.result,
+            "declaration": {"start": function.declaration.start, "end": function.declaration.end}
+        },
+        "calls": calls
+    });
+    if !function.result_fields.is_empty() {
+        report["function"]["result_fields"] = json!(function.result_fields);
+    }
+    if source.multiple() {
+        let local = |span: &mut serde_json::Value| {
+            let start = span["start"].as_u64().unwrap() as usize;
+            let len = span["end"].as_u64().unwrap() as usize - start;
+            let (path, offset) = source.span(start);
+            span["path"] = json!(path);
+            span["start"] = json!(offset);
+            span["end"] = json!(offset + len);
+        };
+        local(&mut report["function"]["declaration"]);
+        for call in report["calls"].as_array_mut().unwrap() {
+            local(call);
+        }
+    }
+    println!("{report}");
     Ok(())
 }
 
@@ -188,11 +209,30 @@ fn compile_native(rust: &str, rust_path: &Path, binary_path: &Path) -> Result<()
     Ok(())
 }
 
-fn run_tests(path: &Path, roots: &[&str]) -> Result<bool, String> {
-    let source = read_source(path)?;
-    let program =
-        isk::CheckedProgram::validate(&source).map_err(|error| invalid_source_json(path, error))?;
-    let (tests, rust) = isk::compile_test_harness(&program, roots)
+fn run_tests(path: &Path, roots: &[&str], incremental: bool) -> Result<bool, String> {
+    let source = isk::project::load(path)?;
+    let program = isk::CheckedProgram::validate(&source)
+        .map_err(|error| invalid_source_json(&source, error))?;
+    if incremental {
+        return incremental::run(path, &program, roots);
+    }
+    let (ok, results) = execute_tests(path, &program, roots)?;
+    println!(
+        "{}",
+        json!({"schema_version": 1, "ok": ok, "tests": results})
+    );
+    Ok(ok)
+}
+
+fn execute_tests(
+    path: &Path,
+    program: &isk::CheckedProgram<'_>,
+    roots: &[&str],
+) -> Result<(bool, Vec<serde_json::Value>), String> {
+    if roots.is_empty() {
+        return Ok((true, vec![]));
+    }
+    let (tests, rust) = isk::compile_test_harness(program, roots)
         .map_err(|error| format!("{}: {error}", path.display()))?;
     let temp =
         tempfile::tempdir().map_err(|error| format!("cannot stage test harness: {error}"))?;
@@ -227,11 +267,7 @@ fn run_tests(path: &Path, roots: &[&str]) -> Result<bool, String> {
             "stderr": String::from_utf8_lossy(&output.stderr),
         }));
     }
-    println!(
-        "{}",
-        json!({"schema_version": 1, "ok": passed, "tests": results})
-    );
-    Ok(passed)
+    Ok((passed, results))
 }
 
 enum RenameMode {
@@ -280,7 +316,8 @@ fn rename_file(path: &Path, from: &str, to: &str, mode: RenameMode) -> Result<()
     if matches!(mode, RenameMode::Apply(_)) {
         editable_file(path)?;
     }
-    let source = read_source(path)?;
+    let source = isk::project::load(path)?;
+    let (entry, libraries) = source.split_at(source.entry_len());
     let fingerprint = || format!("sha256:{:x}", Sha256::digest(source.as_bytes()));
     if let RenameMode::Apply(expected) = &mode {
         if *expected != fingerprint() {
@@ -294,7 +331,20 @@ fn rename_file(path: &Path, from: &str, to: &str, mode: RenameMode) -> Result<()
     let program = isk::CheckedProgram::new(&source).map_err(with_path)?;
     let plan = program.plan_rename(from, to).map_err(with_path)?;
     match mode {
-        RenameMode::Preview => print!("{}", plan.apply(&source).map_err(with_path)?),
+        RenameMode::Preview | RenameMode::Apply(_) => {
+            let edited = plan.apply(&source).map_err(with_path)?;
+            let edited = edited
+                .strip_suffix(libraries)
+                .ok_or("rename would modify a library")?;
+            if matches!(mode, RenameMode::Preview) {
+                print!("{edited}");
+            } else {
+                if *isk::project::load(path)? != *source {
+                    return Err("ISK-EDIT-005: project changed after validation".into());
+                }
+                write_rename(path, entry, edited)?;
+            }
+        }
         RenameMode::Plan => {
             println!("snapshot\t{}", fingerprint());
             for range in plan.edits() {
@@ -306,10 +356,6 @@ fn rename_file(path: &Path, from: &str, to: &str, mode: RenameMode) -> Result<()
                 );
             }
         }
-        RenameMode::Apply(_) => {
-            let edited = plan.apply(&source).map_err(with_path)?;
-            write_rename(path, &source, &edited)?;
-        }
     }
     Ok(())
 }
@@ -320,7 +366,17 @@ fn execute() -> Result<(), String> {
     let path = args.next().map(PathBuf::from).ok_or_else(usage)?;
     let path = if matches!(
         command.as_deref(),
-        Some("check" | "build" | "run" | "inspect" | "test" | "affected-tests" | "rename")
+        Some(
+            "check"
+                | "build"
+                | "run"
+                | "inspect"
+                | "test"
+                | "affected-tests"
+                | "rename"
+                | "diagnose"
+                | "interface"
+        )
     ) && path.is_dir()
     {
         isk::project::application_entry(&path)?
@@ -340,16 +396,70 @@ fn execute() -> Result<(), String> {
     {
         return service::execute(cmd, &path, args.collect());
     }
+    if command.as_deref() == Some("interface") {
+        let module = args
+            .next()
+            .and_then(|v| v.into_string().ok())
+            .ok_or_else(usage)?;
+        if args.next().is_some() {
+            return Err(usage().into());
+        }
+        let source = isk::project::load(&path)?;
+        let program = isk::CheckedProgram::new(&source)?;
+        let exports = program.module_exports(&module);
+        if exports.is_empty() {
+            return Err(format!("module `{module}` has no visible exports"));
+        }
+        let items=exports.iter().map(|f|json!({"name":f.name,"parameters":f.parameters,"result":f.result,"result_fields":f.result_fields})).collect::<Vec<_>>();
+        println!(
+            "{}",
+            json!({"schema_version":1,"module":module,"exports":items})
+        );
+        return Ok(());
+    }
+    if command.as_deref() == Some("diagnose") {
+        if args.next().is_some() {
+            return Err(usage().into());
+        }
+        let source = isk::project::load(&path)?;
+        let diagnosis = isk::diagnose(&source);
+        let errors = diagnosis
+            .errors
+            .iter()
+            .map(|d| {
+                let (file, line) = source.location(d.line);
+                json!({"code":d.code,"message":d.message,"path":file,"line":line,"column":d.column})
+            })
+            .collect::<Vec<_>>();
+        let edits = diagnosis.repairs.iter().map(|e|{
+            let (file,start)=source.span(e.range.start);
+            json!({"path":file,"start":start,"end":start+e.range.len(),"replacement":e.replacement})
+        }).collect::<Vec<_>>();
+        println!(
+            "{}",
+            json!({"schema_version":1,"ok":errors.is_empty(),"path":path,
+            "snapshot":format!("sha256:{:x}",Sha256::digest(source.as_bytes())),
+            "diagnostics":errors,"validated_edits":edits})
+        );
+        if !errors.is_empty() {
+            process::exit(1);
+        }
+        return Ok(());
+    }
     if command.as_deref() == Some("test") {
-        let roots = args
+        let mut roots = args
             .map(|name| name.into_string())
             .collect::<Result<Vec<_>, _>>()
             .map_err(|_| usage())?;
+        let incremental = roots.last().is_some_and(|s| s == "--incremental");
+        if incremental {
+            roots.pop();
+        }
         if roots.is_empty() {
             return Err(usage().to_owned());
         }
         let roots: Vec<_> = roots.iter().map(String::as_str).collect();
-        if !run_tests(&path, &roots)? {
+        if !run_tests(&path, &roots, incremental)? {
             process::exit(1);
         }
         return Ok(());
@@ -371,10 +481,10 @@ fn execute() -> Result<(), String> {
             return Err(usage().to_owned());
         }
         let roots: Vec<_> = roots.iter().map(String::as_str).collect();
-        let source = read_source(&path)?;
+        let source = isk::project::load(&path)?;
         let program = isk::CheckedProgram::validate(&source).map_err(|error| {
             if json_output {
-                invalid_source_json(&path, error)
+                invalid_source_json(&source, error)
             } else {
                 format!("{}: {error}", path.display())
             }
@@ -407,11 +517,11 @@ fn execute() -> Result<(), String> {
             None => false,
             Some(flag) if flag == "--callers" && args.next().is_none() => true,
             Some(flag) if flag == "--json" && args.next().is_none() => {
-                return inspect_json(&path, &read_source(&path)?, &name);
+                return inspect_json(&path, &isk::project::load(&path)?, &name);
             }
             Some(_) => return Err(usage().to_owned()),
         };
-        let source = read_source(&path)?;
+        let source = isk::project::load(&path)?;
         let with_path = |error| format!("{}: {error}", path.display());
         let program = isk::CheckedProgram::new(&source).map_err(with_path)?;
         let function = program
@@ -481,8 +591,8 @@ fn execute() -> Result<(), String> {
                 check_file(&path, true)
             }
             Some(flag) if flag == "--json" && args.next().is_none() => {
-                let source = read_source(&path)?;
-                isk::check_source(&source).map_err(|error| invalid_source_json(&path, error))?;
+                let source = isk::project::load(&path)?;
+                isk::check_source(&source).map_err(|error| invalid_source_json(&source, error))?;
                 println!("{}", json!({"schema_version": 1, "ok": true}));
                 Ok(())
             }
