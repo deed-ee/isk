@@ -43,7 +43,7 @@ pre,pre.panel { background:#07101c; overflow:auto; line-height:1.7; font-size:.9
 .split pre { margin:0 }
 mark { background:#153d40; color:var(--mint); outline:1px solid #296661; border-radius:3px }
 dl { display:grid; grid-template-columns:auto 1fr; gap:.55rem; font-size:.9rem; color:var(--muted); margin:1.2rem 0 1.7rem }
-dd { margin:0; text-align:right; color:white }
+dd { margin:0; text-align:right; color:white; overflow-wrap:anywhere }
 .columns { margin:2rem 0 3rem }
 .chart { margin:0; font-size:.84rem }
 .chart strong { font-size:1rem }
@@ -61,4 +61,6 @@ footer { padding-block:1.7rem }
   header nav { order:3; width:100%; justify-content:space-between }
   nav,.actions { gap:1rem; font-size:.9rem }
   .toolbar,.split pre,footer { font-size:.78rem }
+  .toolbar { padding:0; justify-content:space-evenly; gap:0 }
+  .toolbar button { padding:1rem .1rem }
 }

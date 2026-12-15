@@ -10,8 +10,8 @@ npm run build
 npm run preview
 ```
 
-The static build runs the local CLI on two examples, checks the preview
-against inspected byte spans and reads the Parcel trial records. Restart
+The static build runs the local CLI on three examples, checks the preview
+against inspected byte spans and reads the Parcel trial records using `tar`. Restart
 the dev server after changing inputs outside `website/`.
 
 Select **GitHub Actions** in Settings → Pages. Pull requests build only;

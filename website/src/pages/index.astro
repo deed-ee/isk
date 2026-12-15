@@ -3,6 +3,7 @@ import '@fontsource-variable/space-grotesk/index.css';
 import '@fontsource/ibm-plex-mono/latin-400.css';
 import '../style.css';
 import Graph from '../Graph.astro';
+import Replay from '../Replay.astro';
 import { arms, examples, study } from '../data.mjs';
 import icon from '../../../assets/isk-icon.svg?url';
 const repo = 'https://github.com/deed-ee/isk';
@@ -36,17 +37,17 @@ const reduction = Math.round(100 * (1 - arms[1].tokens / arms[0].tokens));
     </section>
     <section id="demo">
       <small>01 / Semantic playground</small>
-      <h2>See what the compiler sees.</h2>
-      <p>Switch examples or preview a rename. Highlights come from resolved references, including recursive calls.</p>
+      <h2>Same name. Different meanings.</h2>
+      <p>In the parcel pricing code, <code>rate_band</code> names a function, a parameter and a local variable. On line 50 it appears twice. Which one should change?</p>
       <div class="panel">
         <div class="toolbar">
           {examples.map(({file},i) => <button data-example={i} aria-pressed={i===0}>{file}.isk</button>)}
         </div>
-        {examples.map(({fn, calls, pieces, renamed, replacement},i) =>
+        {examples.map(({file, fn, calls, pieces, renamed, replacement},i) =>
           <article hidden={i!==0}>
             {[pieces,renamed].map((parts,mode) =>
               <div class="split" hidden={mode!==0}>
-                <pre><code>{parts.map((part,index) => index%2 ? <mark>{part}</mark> : part)}</code></pre>
+                <pre><code>{parts.map(part => part.highlight ? <mark>{part.text}</mark> : part.text)}</code></pre>
                 <aside>
                   <small>{mode ? '✓ Validated preview' : '✓ Checked symbol'}</small>
                   <h3>{mode ? replacement : fn.name}</h3>
@@ -57,11 +58,13 @@ const reduction = Math.round(100 * (1 - arms[1].tokens / arms[0].tokens));
                     <dt>Callers</dt><dd>{[...new Set(calls.map(c=>c.caller_name===fn.name && mode ? replacement : c.caller_name))].join(', ')}</dd>
                   </dl>
                   <button class="button">{mode ? '← Original source' : `Preview rename → ${replacement}`}</button>
+                  {file === 'parcel' && <p class="note">Only the right side calls the function. The name on the left stores its result. Showing matching lines from <a href={`${source}benchmarks/controller-trials/parcel.isk`}>parcel.isk ↗</a></p>}
                 </aside>
               </div>)}
           </article>)}
       </div>
       <p class="note">Precomputed with <code>isk inspect --json</code> and <code>isk rename</code> at site build time. <a href={`${source}docs/cli.md`}>CLI reference ↗</a></p>
+      <Replay/>
     </section>
     <section id="research">
       <small>02 / Research</small>
