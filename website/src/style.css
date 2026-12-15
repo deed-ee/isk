@@ -58,7 +58,7 @@ footer { padding-block:1.7rem }
   .hero svg { max-width:390px; margin:auto }
   section,.hero { padding-block:3rem }
   header { gap:.8rem; flex-wrap:wrap }
-  header nav { order:3; width:100%; justify-content:space-between }
+  header nav { order:3; width:100%; justify-content:space-between; gap:.3rem; font-size:clamp(.76rem,4vw,.9rem) }
   nav,.actions { gap:1rem; font-size:.9rem }
   .toolbar,.split pre,footer { font-size:.78rem }
   .toolbar { padding:0; justify-content:space-evenly; gap:0 }

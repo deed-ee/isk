@@ -41,6 +41,13 @@ clear, moves the controller to Stopped (`4`).
   clear interlock moves it to Stopped.
 - An invalid state enters Fault. Other unmatched events leave the state unchanged.
 
+## HTTP services
+
+`isk serve showcase/controller` exposes `POST /transition` over the same
+offline logic. `isk serve showcase/shipping` exposes `POST /quote` and
+`POST /free_shipping` from a separate [pricing policy](shipping/src/main.isk).
+See [requests, configuration and packaging](../docs/services.md).
+
 ## Capability stages
 
 | Stage | Scope | Status |
@@ -48,11 +55,11 @@ clear, moves the controller to Stopped (`4`).
 | A. State machine | Guarded transitions, fault handling, deterministic tests | Implemented |
 | B. Event-driven app | Typed events, modules, error handling, state management | Planned |
 | C. MQTT service | Serialization, network I/O, events, resource management | Planned |
-| D. REST microservice | HTTP, JSON, validation, async execution, persistence | Planned |
+| D. REST microservice | HTTP, JSON, validation, async execution, persistence | Host-backed stateless slice implemented; persistence open |
 | E. Larger system | Shared interfaces, dependencies, concurrency, iterative maintenance | Planned |
 
 These are capability targets, not a required implementation order. The
-[first proposed REST slice](https://github.com/deed-ee/isk/issues/23)
+[first REST slice](https://github.com/deed-ee/isk/issues/23)
 uses a host adapter and does not depend on MQTT or native networking. When a task
 exposes a missing capability, document the problem and expected benefit,
 compare alternatives, and test the smallest viable change. Record correctness,

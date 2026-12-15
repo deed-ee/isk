@@ -1,0 +1,7 @@
+[post.quote]
+result = "shipping_cents"
+bounds = { grams = [1, 30000], subtotal_cents = [0, 1000000000] }
+
+[post.free_shipping]
+result = "eligible"
+bounds = { subtotal_cents = [0, 1000000000] }

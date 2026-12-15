@@ -1,0 +1,3 @@
+[post.transition]
+result = "next_state"
+bounds = { state = [0, 4], event = [0, 4] }

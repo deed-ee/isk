@@ -1,5 +1,9 @@
 # Bootstrap CLI reference
 
+For `new <dir> --service`, `serve`, `service-spec`, `build-service` and
+`serve-built`, see [HTTP services](services.md). These commands take
+directories. The server defaults to `127.0.0.1:8080`.
+
 `isk new <directory>` creates a starter application at `src/main.isk` and
 prints its path. The destination must not already exist and its parent
 must exist. Run the generated source with `isk run <path-to-main.isk>`.

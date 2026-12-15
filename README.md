@@ -4,7 +4,7 @@
 
 **An experimental, semantic-first programming language for autonomous coding agents.**
 
-[Website](https://deed-ee.github.io/isk/) · [Quick start](#quick-start) · [Vision](docs/vision.md) · [Capability matrix](docs/capabilities.md) · [Architecture](#compiler-architecture) · [Roadmap](ROADMAP.md) · [Benchmarks](benchmarks/README.md)
+[Website](https://deed-ee.github.io/isk/) · [Quick start](#quick-start) · [HTTP services](docs/services.md) · [Vision](docs/vision.md) · [Capability matrix](docs/capabilities.md) · [Architecture](#compiler-architecture) · [Roadmap](ROADMAP.md) · [Benchmarks](benchmarks/README.md)
 
 ## The idea
 
@@ -74,6 +74,29 @@ starter with `cargo run -- check my-application` and `cargo run -- run my-applic
 See the [project model](docs/projects.md) for the optional `isk.toml` format
 and planned workspace support. Try `cargo run -- run showcase/controller` for
 a project with a manifest.
+
+## Run a JSON service
+
+The [shipping example](showcase/shipping/src/main.isk) computes a price
+in cents. ISK owns the rules. A generic host validates requests against
+checked function signatures, then invokes a native worker.
+
+```sh
+cargo run --locked -- serve showcase/shipping
+```
+
+In another terminal:
+
+```sh
+curl -sS http://127.0.0.1:8080/quote \
+  -H 'Content-Type: application/json' \
+  -d '{"grams":1001,"subtotal_cents":5000,"express":true}'
+# {"shipping_cents":1095}
+```
+
+Start your own project with `cargo run --locked -- new shop --service`.
+See [HTTP services](docs/services.md) for OpenAPI, tests, deployable
+bundles and Docker. The host is experimental and stateless.
 
 ## Compiler architecture
 
@@ -174,6 +197,7 @@ cargo test --locked --workspace
 python3 benchmarks/pilot.py --task all --trials 1
 python3 benchmarks/controller-types/compare.py
 python3 benchmarks/verification/compare.py
+python3 benchmarks/http/acceptance.py
 ```
 
 See the [controller domain experiment](docs/adr/0004-controller-domains.md)
