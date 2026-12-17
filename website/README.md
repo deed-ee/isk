@@ -13,6 +13,8 @@ npm run preview
 The static build runs the local CLI on three examples, checks the preview
 against inspected byte spans, runs the shipping decision table, reads the
 Parcel records using `tar` and aggregates matched shipping trials from JSONL.
+The order demo runs `isk verify`, inspects the two policy functions and
+replays the recorded reference edits. Model results are loaded separately.
 Every `benchmarks/results/YYYY-MM-DD-name/README.md` is linked in the
 research archive on the next build. Add new study-specific visualizations
 in `src/data.mjs` and `src/pages/index.astro`; keep denominators and failed

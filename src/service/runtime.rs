@@ -149,7 +149,7 @@ pub(super) async fn invoke(
 pub(super) struct Case {
     #[serde(skip)]
     rule: Option<usize>,
-    operation: String,
+    pub(super) operation: String,
     input: Fields,
     expect: Fields,
 }
@@ -166,6 +166,41 @@ struct Table {
 struct Rule {
     when: Fields,
     expect: Fields,
+}
+
+pub(super) fn plan_policy(
+    program: &isk::CheckedProgram<'_>,
+    contract: &Contract,
+    data: Value,
+) -> Result<isk::policy::PolicyEdit, String> {
+    use isk::policy::Outcome;
+    let table: Table = serde_json::from_value(data).map_err(|e| e.to_string())?;
+    let op = contract.get(&table.operation).ok_or("unknown operation")?;
+    if op.record || op.parameters.len() != 1 || op.outputs.len() != 1 {
+        return Err("expected one scalar input and one scalar result".into());
+    }
+    let (field, input) = op.parameters.first_key_value().unwrap();
+    let (key, output) = op.outputs.first_key_value().unwrap();
+    let bounds = input.bounds.unwrap_or([0, u64::MAX]);
+    let mut rules = Vec::new();
+    for rule in table.rules {
+        let range = match rule.when.0.get(field) {
+            None => bounds,
+            Some(condition) => {
+                let (lo, hi) =
+                    isk::decision::interval(condition).ok_or("expected an integer range")?;
+                [lo, hi]
+            }
+        };
+        let value = rule.expect.0.get(key).ok_or("missing output")?;
+        let result = if let Some(n) = value.as_u64() {
+            Outcome::Number(n)
+        } else {
+            Outcome::Flag(value.as_bool().ok_or("expected bool or u64")?)
+        };
+        rules.push((range, result));
+    }
+    program.plan_policy(&output.function, bounds, rules)
 }
 
 fn expand(table: Table, contract: &Contract) -> Result<Vec<Case>, String> {
@@ -241,20 +276,31 @@ fn expand(table: Table, contract: &Contract) -> Result<Vec<Case>, String> {
 
 pub(super) fn read_cases(file: &Path, contract: &Contract) -> Result<Vec<Case>, String> {
     let source = crate::read_source(file)?;
+    parse_cases(file, contract, &source)
+}
+
+pub(super) fn parse_cases(
+    file: &Path,
+    contract: &Contract,
+    source: &str,
+) -> Result<Vec<Case>, String> {
     if source.trim_start().starts_with('{') {
-        let table =
-            serde_json::from_str(&source).map_err(|e| format!("{}: {e}", file.display()))?;
+        let table = serde_json::from_str(source).map_err(|e| format!("{}: {e}", file.display()))?;
         return expand(table, contract);
     }
     let cases: Vec<Case> =
-        serde_json::from_str(&source).map_err(|e| format!("{}: {e}", file.display()))?;
+        serde_json::from_str(source).map_err(|e| format!("{}: {e}", file.display()))?;
     if cases.is_empty() {
         return Err("at least one service case is required".into());
     }
     Ok(cases)
 }
 
-pub(super) fn test(contract: &Contract, worker: PathBuf, cases: Vec<Case>) -> Result<bool, String> {
+pub(super) fn test(
+    contract: &Contract,
+    worker: PathBuf,
+    cases: Vec<Case>,
+) -> Result<Value, String> {
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
@@ -297,9 +343,5 @@ pub(super) fn test(contract: &Contract, worker: PathBuf, cases: Vec<Case>) -> Re
         }
         reports.push(report);
     }
-    println!(
-        "{}",
-        json!({"schema_version":1,"ok":passed,"cases":reports})
-    );
-    Ok(passed)
+    Ok(json!({"schema_version":1,"ok":passed,"cases":reports}))
 }

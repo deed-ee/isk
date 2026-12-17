@@ -18,6 +18,29 @@ export const reports = readdirSync(`${root}/${results}`, {withFileTypes: true})
   }).sort((a,b) => b.date.localeCompare(a.date));
 
 export const shippingStudy = `${results}/2026-12-15-shipping`;
+export const orderStudy = `${results}/2026-12-17-orders`;
+export const orderResults = ['orders-27b', 'orders-coder'].map(file => {
+  const rows = read(`${orderStudy}/${file}.jsonl`).trim().split('\n').map(line => JSON.parse(line));
+  const model = rows[0].model.name;
+  const groups = ['full', 'context'].map(view => {
+    const trials = rows.filter(r => r.candidate === view);
+    if (new Set(trials.map(r => `${r.task.id}:${r.trial}`)).size !== 4 ||
+        trials.length !== 4 || trials.some(r => !r.outcome.completed || r.model.name !== model))
+      throw Error(`Incomplete order results for ${model}`);
+    return {view, passed: trials.filter(r => r.outcome.tests_passed).length, count: trials.length,
+      retries: trials.reduce((sum,r) => sum + r.measurements.correction_iterations, 0)};
+  });
+  return {model: model.split('/').at(-1), groups};
+});
+const orders = 'showcase/orders';
+const verified = JSON.parse(isk('verify', orders));
+export const orderExamples = read(`${orderStudy}/reference.jsonl`).trim().split('\n').map(line => {
+  const {target, result, candidate} = JSON.parse(line);
+  const context = JSON.parse(isk('context', orders, target));
+  if (!verified.ok || result !== 'pass') throw Error(`Failed order check: ${target}`);
+  return {target, candidate, original: context.definition.source, tests: context.tests,
+    callers: context.callers, operations: Object.keys(context.operations)};
+});
 export const quoteRules = JSON.parse(read('showcase/shipping/quote.rules.json')).rules;
 export const quoteChecks = JSON.parse(isk('service-test', 'showcase/shipping',
   'showcase/shipping/quote.rules.json')).cases;

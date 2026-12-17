@@ -1,0 +1,7 @@
+{
+  "operation": "discount_rate",
+  "rules": [
+    {"when": {"quantity": [1, 9]}, "expect": {"percent": 0}},
+    {"when": {"quantity": [10, 25]}, "expect": {"percent": 10}}
+  ]
+}

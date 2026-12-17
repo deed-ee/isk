@@ -1,6 +1,7 @@
 //! Experimental HTTP host. Only `service.toml` exports are callable.
 mod http;
 mod runtime;
+pub(crate) mod workflow;
 
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -286,6 +287,11 @@ pub fn execute(cmd: &str, root: &Path, args: Vec<OsString>) -> Result<(), String
             format!("{}: {e}", path.display())
         }
     })?;
+    let contract = load_contract(root, &program)?;
+    dispatch(cmd, root, args, &program, contract)
+}
+
+fn load_contract(root: &Path, program: &isk::CheckedProgram<'_>) -> Result<Contract, String> {
     let config = root.join("service.toml");
     let fail = |msg: String| format!("{}: ISK-SERVICE-001: {msg}", config.display());
     if !fs::symlink_metadata(&config)
@@ -296,7 +302,16 @@ pub fn execute(cmd: &str, root: &Path, args: Vec<OsString>) -> Result<(), String
     }
     let settings =
         toml::from_str(&super::read_source(&config)?).map_err(|e| fail(e.to_string()))?;
-    let contract = resolve(&program, settings).map_err(fail)?;
+    resolve(program, settings).map_err(fail)
+}
+
+fn dispatch(
+    cmd: &str,
+    root: &Path,
+    args: Vec<OsString>,
+    program: &isk::CheckedProgram<'_>,
+    contract: Contract,
+) -> Result<(), String> {
     match (cmd, args.as_slice()) {
         ("service-spec", []) => println!("{}", openapi(&contract)),
         ("service-spec", [name]) => {
@@ -319,10 +334,11 @@ pub fn execute(cmd: &str, root: &Path, args: Vec<OsString>) -> Result<(), String
             let cases =
                 runtime::read_cases(args.first().map(Path::new).unwrap_or(&default), &contract)?;
             let temp = tempfile::tempdir().map_err(|e| e.to_string())?;
-            compile(&program, &contract, temp.path())?;
-            let passed = runtime::test(&contract, worker(temp.path()), cases)?;
+            compile(program, &contract, temp.path())?;
+            let report = runtime::test(&contract, worker(temp.path()), cases)?;
+            println!("{report}");
             drop(temp);
-            if !passed {
+            if report["ok"] != true {
                 std::process::exit(1);
             }
         }
@@ -332,7 +348,7 @@ pub fn execute(cmd: &str, root: &Path, args: Vec<OsString>) -> Result<(), String
             fs::create_dir(out).map_err(io)?;
             let stage = tempfile::tempdir_in(out).map_err(io)?;
             let host = format!("isk{}", std::env::consts::EXE_SUFFIX);
-            compile(&program, &contract, stage.path())?;
+            compile(program, &contract, stage.path())?;
             fs::write(
                 stage.path().join("contract.json"),
                 serde_json::to_vec(&contract).map_err(|e| e.to_string())?,
@@ -355,7 +371,7 @@ pub fn execute(cmd: &str, root: &Path, args: Vec<OsString>) -> Result<(), String
         ("serve", _) => {
             let address = bind(&args)?;
             let temp = tempfile::tempdir().map_err(|e| e.to_string())?;
-            compile(&program, &contract, temp.path())?;
+            compile(program, &contract, temp.path())?;
             http::serve(address, contract, worker(temp.path()))?;
         }
         _ => return Err(super::usage().into()),

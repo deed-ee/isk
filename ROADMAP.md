@@ -14,6 +14,17 @@ neither defines the language. The seven
 [architecture decision gates](docs/architecture.md#decision-and-release-gates)
 at every significant milestone.
 
+## Toward 0.2: agent-native services
+
+The [order reference](showcase/orders/README.md) exercises checked context,
+project verification, rule-driven edits and an external SQLite adapter.
+The [first trial](benchmarks/results/2026-12-17-orders/README.md) did not
+show fewer retries with less context. Next compare body-only edits and
+agent-selected queries on held-out tasks. Use multi-line orders and
+transaction failures to evaluate collections and typed error handling
+before adding language features. Keep the protocol and agent interfaces
+independent of the choice of storage backend.
+
 ## Next research milestones, in priority order
 
 Carry the [vision](docs/vision.md) through all seven pillars: A language,

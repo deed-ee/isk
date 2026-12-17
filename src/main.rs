@@ -20,6 +20,9 @@ fn usage() -> &'static str {
         "       isk serve-built <bundle-dir> [--bind IP:PORT]\n",
         "       isk check <file.isk|project-dir> [--diagnostics=tsv|--json]\n",
         "       isk diagnose <file.isk|project-dir>\n",
+        "       isk context [project-dir] <function>\n",
+        "       isk verify [project-dir] [--changed]\n",
+        "       isk plan-rules <project-dir> <name.rules.json> [--apply <snapshot>]\n",
         "       isk interface <file.isk|project-dir> <module>\n",
         "       isk build <file.isk|project-dir>\n",
         "       isk run <file.isk|project-dir>\n",
@@ -363,6 +366,21 @@ fn rename_file(path: &Path, from: &str, to: &str, mode: RenameMode) -> Result<()
 fn execute() -> Result<(), String> {
     let mut args = env::args_os().skip(1);
     let command = args.next().and_then(|arg| arg.into_string().ok());
+    if let Some(cmd @ ("context" | "verify" | "plan-rules")) = command.as_deref() {
+        let report =
+            service::workflow::execute(cmd, args.map(PathBuf::from).collect()).map_err(|e| {
+                if serde_json::from_str::<serde_json::Value>(&e).is_ok() {
+                    e
+                } else {
+                    json!({"schema_version":1,"ok":false,"error":e}).to_string()
+                }
+            })?;
+        println!("{report}");
+        if report["ok"] != true {
+            process::exit(1);
+        }
+        return Ok(());
+    }
     let path = args.next().map(PathBuf::from).ok_or_else(usage)?;
     let path = if matches!(
         command.as_deref(),

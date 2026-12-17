@@ -16,6 +16,37 @@ source diagnostic flags as with a file; project-loading errors are plain text.
 
 ## Short feedback loops
 
+`isk context [project-dir] <function>` returns a checked definition with
+file-local UTF-8 byte range, direct callers and dependencies, transitive
+`verify_` roots, affected HTTP operations and the relevant examples and rule
+tables. It does not execute the application or infer external callers.
+Omit the directory inside a project. Try `isk context showcase/orders
+stock::within_limit`.
+
+`isk verify [project-dir] [--changed]` discovers entry functions named
+`verify_*` (required signature `() -> bool`), root `cases.json` and
+`*.rules.json` files. Fixture names are reserved for regular service test
+files and require `service.toml`. Empty suites and invalid declarations
+fail. The JSON report groups source tests and fixture failures. Setup errors
+are JSON on stderr. A full pass runs every check and refreshes evidence.
+Changed mode compares checked dependencies, compiler/toolchain, service
+contract and fixture content against local successful evidence, not Git.
+Reuse is per source root and per fixture file. It is advisory; run full
+verification in CI and integration tests separately. Database state, HTTP
+adapters and non-ISK code are outside this command.
+
+`isk plan-rules showcase/orders allowed.rules.json` returns a proposed
+function-body replacement and a `snapshot`. Use the **file name**, relative
+to the project root. Add `--apply <snapshot>` to recheck the project,
+run full offline verification on the candidate and atomically replace the
+target file only on success. Run on a trusted local project without
+concurrent writers. A stale snapshot or failing test leaves source intact.
+This follows public pass-through calls, so inspect `target` for shared
+policies. Only complete single-u64-axis decisions returning bool or u64
+are supported. Existing code must use literals or parameter/constant
+comparisons and conditional expressions. The tool preserves out-of-range
+behavior and does not change call signatures. [Design limits](adr/0009-order-workflow.md).
+
 `isk diagnose <file.isk>` prints JSON on stdout (exit 1 for invalid source).
 After parsing and declaration checks succeed it reports the first error per
 function. `validated_edits` is one optional joint proposal for unambiguous

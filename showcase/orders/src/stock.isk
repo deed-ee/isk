@@ -1,0 +1,13 @@
+module stock;
+
+pub fn within_limit(quantity: u64) -> bool {
+    if quantity == 0 { false } else { quantity <= 25 }
+}
+
+pub fn decision(available: u64, quantity: u64) -> text {
+    if within_limit(quantity) {
+        if quantity <= available { "reserved" } else { "insufficient_stock" }
+    } else {
+        "quantity_limit"
+    }
+}
