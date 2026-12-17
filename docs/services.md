@@ -88,6 +88,18 @@ curl -sS http://127.0.0.1:8080/checkout \
 # {"delivery":"Next day","order_id":"Köln-42","shipping_cents":1095,"total_cents":6095}
 ```
 
+## Bounded batches
+
+Set `batch_max = 32` in an existing `[post.function]` table to enable
+`POST /batch/function` alongside `POST /function`. The maximum is 1–64.
+Send a nonempty JSON array of input objects and receive one output object
+per input in order. `isk context`, `service-spec` and OpenAPI expose the
+limit. The entire request shares the 16 KiB body limit and a single worker
+deadline. Invalid rows return 422 with zero-based `issues[].index` before
+execution; a worker failure fails the request. A business refusal is an
+ordinary result. The host provides no database transaction. See the
+[order adapter](../showcase/orders/README.md) for all-or-nothing storage.
+
 ## Short feedback loop for agents
 
 ```sh

@@ -20,9 +20,9 @@ The [order reference](showcase/orders/README.md) exercises checked context,
 project verification, rule-driven edits and an external SQLite adapter.
 The [first trial](benchmarks/results/2026-12-17-orders/README.md) did not
 show fewer retries with less context. Next compare body-only edits and
-agent-selected queries on held-out tasks. Use multi-line orders and
-transaction failures to evaluate collections and typed error handling
-before adding language features. Keep the protocol and agent interfaces
+agent-selected queries on held-out tasks. [Atomic carts](docs/adr/0010-atomic-carts.md)
+now batch independent decisions. Use cross-line pricing and typed refusals
+to evaluate where this approach stops working. Keep the protocol and agent interfaces
 independent of the choice of storage backend.
 
 ## Next research milestones, in priority order

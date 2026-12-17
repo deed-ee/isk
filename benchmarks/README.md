@@ -126,6 +126,9 @@ language and tooling effects. No focused-selection advantage has been measured.
 
 ## History
 
+- [2026-12-17 cart policy timings](results/2026-12-17-carts/README.md):
+  serial versus batched HTTP decisions, a deterministic reference.
+
 - [2026-12-17 order policy edits](results/2026-12-17-orders/README.md):
   16 constrained model trials plus two separate deterministic rule plans.
   Smaller context did not reduce corrections on these tasks.

@@ -33,6 +33,16 @@ export const orderResults = ['orders-27b', 'orders-coder'].map(file => {
   return {model: model.split('/').at(-1), groups};
 });
 const orders = 'showcase/orders';
+export const cartStudy = `${results}/2026-12-17-carts`;
+export const timings = read(`${cartStudy}/timings.jsonl`).trim().split('\n').map(line => {
+  const {lines, scalar, batch} = JSON.parse(line);
+  const median = ({samples_ns}) => {
+    if (samples_ns.length !== 20) throw Error('Incomplete cart timing series');
+    const sorted = [...samples_ns].sort((a,b) => a-b);
+    return ((sorted[9]+sorted[10])/2e6).toFixed(2);
+  };
+  return {lines, serial: median(scalar), batch: median(batch)};
+});
 const verified = JSON.parse(isk('verify', orders));
 export const orderExamples = read(`${orderStudy}/reference.jsonl`).trim().split('\n').map(line => {
   const {target, result, candidate} = JSON.parse(line);

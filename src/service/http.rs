@@ -33,6 +33,10 @@ async fn invoke(
         .contract
         .get(&name)
         .ok_or_else(|| error(StatusCode::NOT_FOUND, "unknown operation"))?;
+    let batch = request.uri().path().starts_with("/batch/");
+    if batch && op.batch_max.is_none() {
+        return Err(error(StatusCode::NOT_FOUND, "batch not enabled"));
+    }
     if !request
         .headers()
         .get(header::CONTENT_TYPE)
@@ -54,13 +58,17 @@ async fn invoke(
                 "cannot read body within 16 KiB",
             )
         })?;
-    let fields =
-        serde_json::from_slice(&body).map_err(|e| error(StatusCode::BAD_REQUEST, e.to_string()))?;
+    let bad = |e: serde_json::Error| error(StatusCode::BAD_REQUEST, e.to_string());
+    let rows = if batch {
+        serde_json::from_slice(&body).map_err(bad)?
+    } else {
+        vec![serde_json::from_slice(&body).map_err(bad)?]
+    };
     let _slot = host
         .slots
         .try_acquire()
         .map_err(|_| error(StatusCode::SERVICE_UNAVAILABLE, "all workers busy"))?;
-    runtime::invoke(&host.worker, op, fields)
+    runtime::invoke(&host.worker, op, rows, batch)
         .await
         .map(Json)
         .map_err(|e| {
@@ -106,6 +114,7 @@ pub(super) fn serve(
             .route("/health", get(async || Json(json!({"ok":true}))))
             .route("/openapi.json", get(async move || Json(spec)))
             .route("/{name}", post(invoke))
+            .route("/batch/{name}", post(invoke))
             .method_not_allowed_fallback(async || {
                 error(StatusCode::METHOD_NOT_ALLOWED, "method not allowed")
             })

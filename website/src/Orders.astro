@@ -1,9 +1,23 @@
 ---
-import {orderExamples} from './data.mjs';
+import {orderExamples, cartStudy, timings} from './data.mjs';
 ---
 <div id="orders">
+  <div class="columns">
+    <div>
+      <h3>Reserve the whole cart or nothing.</h3>
+      <p>ISK checks up to 32 items in one call. If one item is missing and another is sold out, the buyer gets both errors. The Python adapter commits the order and stock changes together in SQLite.</p>
+      <a href={`https://github.com/deed-ee/isk/blob/main/${cartStudy}/README.md`}>Reproduce the timing comparison ↗</a>
+    </div>
+    <div class="chart panel">
+      <small>Policy checks · median time</small>
+      <table>
+        <thead><tr><th>Items</th><th>Serial</th><th>One batch</th></tr></thead>
+        <tbody>{timings.map(row => <tr><th>{row.lines}</th><td>{row.serial} ms</td><td>{row.batch} ms</td></tr>)}</tbody>
+      </table>
+      <p class="note">20 paired runs on localhost per size. Includes HTTP and worker startup, excludes storage.</p>
+    </div>
+  </div>
   <h3>Who depends on the order limit?</h3>
-  <p>Five orders compete for one unit. ISK decides whether the request qualifies. A Python adapter serializes writes in SQLite, so only one order can reserve the last unit.</p>
   <p>Explore two changes from the order benchmark. The rule planner edits a function body, keeping its name, visibility and callers intact.</p>
   <div class="panel">
     <div class="toolbar">
@@ -34,6 +48,10 @@ cargo run --locked -- verify showcase/orders --changed`}</code></pre>
 </div>
 <style>
   #orders { margin-top: 4rem }
+  table { width:100%; margin-top:1rem; text-align:right; font-variant-numeric:tabular-nums }
+  th,td { padding:.35rem 0 }
+  th:first-child { text-align:left }
+  td:last-child { color:var(--mint) }
   pre { font-size: .79rem }
 </style>
 <script>

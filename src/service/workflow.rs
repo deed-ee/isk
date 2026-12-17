@@ -76,7 +76,7 @@ fn context(
                 .collect::<BTreeMap<_, _>>();
             (
                 name.as_str(),
-                json!({"inputs":op.parameters,"outputs":outputs,"handlers":handlers}),
+                json!({"inputs":op.parameters,"outputs":outputs,"handlers":handlers,"batch_max":op.batch_max}),
             )
         })
         .collect::<BTreeMap<_, _>>();

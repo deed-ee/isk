@@ -1,5 +1,10 @@
 [
   {
+    "operation": "reserve_line",
+    "input": {"known": false, "available": 0, "quantity": 1, "unit_cents": 0},
+    "expect": {"status": "unknown_product", "remaining": 0, "discount_cents": 0, "total_cents": 0}
+  },
+  {
     "operation": "reserve",
     "input": {"available": 25, "quantity": 25, "unit_cents": 299},
     "expect": {"status": "reserved", "remaining": 0, "discount_cents": 747, "total_cents": 6728}
