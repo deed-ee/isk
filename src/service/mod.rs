@@ -20,6 +20,7 @@ struct Config {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Export {
+    batch_max: Option<usize>,
     result: Option<String>,
     fields: Option<BTreeMap<String, String>>,
     #[serde(default)]
@@ -87,6 +88,8 @@ struct Output {
 
 #[derive(Serialize, Deserialize)]
 struct Operation {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    batch_max: Option<usize>,
     #[serde(default)]
     record: bool,
     parameters: BTreeMap<String, Parameter>,
@@ -106,6 +109,9 @@ type Contract = BTreeMap<String, Operation>;
 fn resolve(program: &isk::CheckedProgram<'_>, config: Config) -> Result<Contract, String> {
     let mut contract = Contract::new();
     for (name, mut export) in config.post {
+        if export.batch_max.is_some_and(|n| !(1..=64).contains(&n)) {
+            return Err(format!("`{name}.batch_max` must be 1..64"));
+        }
         if name == "health"
             || name.is_empty()
             || !name.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'_')
@@ -191,6 +197,7 @@ fn resolve(program: &isk::CheckedProgram<'_>, config: Config) -> Result<Contract
         contract.insert(
             name,
             Operation {
+                batch_max: export.batch_max,
                 record,
                 parameters,
                 outputs,
@@ -235,6 +242,19 @@ fn openapi(contract: &Contract) -> Value {
                 "5XX":{"description":"Handler failure, overload or timeout"}
             }
         }});
+        if let Some(max) = op.batch_max {
+            let mut batch = paths[format!("/{name}")].clone();
+            let post = &mut batch["post"];
+            post["operationId"] = json!(format!("batch.{name}"));
+            for pointer in [
+                "/requestBody/content/application~1json/schema",
+                "/responses/200/content/application~1json/schema",
+            ] {
+                let schema = post.pointer_mut(pointer).unwrap();
+                *schema = json!({"type":"array","minItems":1,"maxItems":max,"items":schema});
+            }
+            paths[format!("/batch/{name}")] = batch;
+        }
     }
     json!({"openapi":"3.1.0","info":{"title":"ISK service","version":"1"},"paths":paths})
 }
@@ -326,7 +346,7 @@ fn dispatch(
             println!(
                 "{}",
                 json!({"schema_version":1,"ok":true,"post":format!("/{name}"),
-                "inputs":operation.parameters, "outputs":operation.outputs})
+                "inputs":operation.parameters, "outputs":operation.outputs,"batch_max":operation.batch_max})
             );
         }
         ("service-test", [] | [_]) => {

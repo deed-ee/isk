@@ -96,12 +96,12 @@ fn arguments(op: &Operation, Fields(fields): Fields) -> Result<Vec<u8>, Failure>
     Ok(bytes)
 }
 
-fn response(op: &Operation, mut bytes: &[u8]) -> Option<Value> {
+fn response(op: &Operation, bytes: &mut &[u8]) -> Option<Value> {
     let mut result = json!({});
     for (key, out) in &op.outputs {
         let size = u32::from_be_bytes(bytes.get(..4)?.try_into().ok()?) as usize;
         let (frame, remaining) = bytes[4..].split_at_checked(size)?;
-        bytes = remaining;
+        *bytes = remaining;
         let text = std::str::from_utf8(frame).ok()?;
         result[key] = match out.kind {
             Scalar::Text => json!(text),
@@ -109,18 +109,39 @@ fn response(op: &Operation, mut bytes: &[u8]) -> Option<Value> {
             Scalar::Bool => json!(text.parse::<bool>().ok()?),
         };
     }
-    bytes.is_empty().then_some(result)
+    Some(result)
 }
 
 pub(super) async fn invoke(
     worker: &Path,
     op: &Operation,
-    fields: Fields,
+    rows: Vec<Fields>,
+    batch: bool,
 ) -> Result<Value, Failure> {
-    let input = arguments(op, fields)?;
+    let count = rows.len();
+    let max = op.batch_max.unwrap_or(1).min(64);
+    if !(1..=max).contains(&count) {
+        return Err(Failure::Invalid(vec![
+            json!({"code":"length","min":1,"max":max}),
+        ]));
+    }
+    let mut input = Vec::new();
+    let mut issues = Vec::new();
+    for (index, row) in rows.into_iter().enumerate() {
+        match arguments(op, row) {
+            Ok(bytes) => input.extend(bytes),
+            Err(Failure::Invalid(errors)) if batch => {
+                issues.push(json!({"index":index,"issues":errors}));
+            }
+            Err(e) => return Err(e),
+        }
+    }
+    if !issues.is_empty() {
+        return Err(Failure::Invalid(issues));
+    }
     let run = async {
         let mut child = Command::new(worker)
-            .args(op.calls().map(|out| &out.function))
+            .args((0..count).flat_map(|_| op.calls().map(|out| &out.function)))
             .kill_on_drop(true)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
@@ -137,7 +158,18 @@ pub(super) async fn invoke(
         if !output.status.success() {
             return Err(Failure::Worker);
         }
-        response(op, &output.stdout).ok_or(Failure::Worker)
+        let mut bytes = output.stdout.as_slice();
+        let mut results = (0..count)
+            .map(|_| response(op, &mut bytes).ok_or(Failure::Worker))
+            .collect::<Result<Vec<_>, _>>()?;
+        if !bytes.is_empty() {
+            return Err(Failure::Worker);
+        }
+        Ok(if batch {
+            Value::Array(results)
+        } else {
+            results.remove(0)
+        })
     };
     timeout(Duration::from_secs(2), run)
         .await
@@ -317,7 +349,7 @@ pub(super) fn test(
             None => Some(
                 json!({"error":"unknown operation","available":contract.keys().collect::<Vec<_>>()}),
             ),
-            Some(op) => match runtime.block_on(invoke(&worker, op, case.input)) {
+            Some(op) => match runtime.block_on(invoke(&worker, op, vec![case.input], false)) {
                 Err(e) => Some(e.detail()),
                 Ok(actual) => {
                     let expected = case.expect.0;

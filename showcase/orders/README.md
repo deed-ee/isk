@@ -37,10 +37,34 @@ SKU including reservations. IDs use 1–64 ASCII letters, digits, `_` or `-`.
 `GET /orders` lists up to 100 newest orders; `GET /products` lists the first
 100 SKUs alphabetically.
 
+## Atomic carts
+
+Create a second product and submit both lines together:
+
+```sh
+curl -sS http://127.0.0.1:8090/products -H 'Content-Type: application/json' \
+  -d '{"sku":"B2","available":10,"unit_cents":100}'
+curl -sS http://127.0.0.1:8090/orders -H 'Content-Type: application/json' \
+  -d '{"order_id":"O2","items":[{"sku":"A1","quantity":10},{"sku":"B2","quantity":2}]}'
+```
+
+The receipt totals 2,891 cents. Discounts and limits apply per SKU.
+Send 1–32 distinct SKUs. The ordered list and request shape are part of
+the retry key comparison. Duplicate SKUs return 422. ISK evaluates the
+whole list via `/batch/reserve_line`. Business failures return 409 with
+`issues` containing zero-based `index`, `sku`, `available` and `error`
+(`unknown_product`, `quantity_limit` or `insufficient_stock`). Correct all
+reported lines and retry the same ID. Cancel the entire cart with
+`POST /orders/O2/cancel` and `{}`.
+
+On startup the adapter migrates the original single-line SQLite schema in
+one transaction. Back up the database before upgrading; old adapters cannot
+read the new schema. Rebuild the ISK bundle alongside the adapter.
+
 `BEGIN IMMEDIATE` serializes writers before checking a retry key or stock.
 The policy runs inside this transaction; a worker outage or failed insert
 rolls back the reservation. This deliberately trades throughput for a small
-local reference. Single-line orders only. No user authentication, payment
+local reference. No user authentication, payment
 processing or external fulfillment. `isk serve showcase/orders` alone
 exposes only the stateless policy, not the database API.
 

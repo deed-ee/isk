@@ -60,7 +60,7 @@ def server(command, env=None):
 
 def request(url, path, body=None, status=200, media="application/json"):
     conn = HTTPConnection(url.hostname, url.port, timeout=6)
-    if isinstance(body, dict):
+    if isinstance(body, (dict, list)):
         body = json.dumps(body)
     try:
         conn.request("GET" if body is None else "POST", path, body, {"Content-Type": media})
@@ -211,7 +211,8 @@ def workflow_checks(cli, work):
 
     info = run("context", "stock::within_limit")
     expect(info["callers"], ["allowed", "stock::decision"])
-    expect(sorted(info["operations"]), ["allowed", "reserve"])
+    expect(sorted(info["operations"]), ["allowed", "reserve", "reserve_line"])
+    expect(info["operations"]["reserve_line"]["batch_max"], 32)
     expect(sorted(info["fixtures"]), ["allowed.rules.json", "cases.json"])
     expect(info["tests"], ["verify_last_unit", "verify_limit", "verify_refusal"])
     span = info["definition"]
@@ -265,10 +266,73 @@ def workflow_checks(cli, work):
     expect(run("verify", "--changed", status=1)["ok"], False)
 
 
+def batch_checks(cli, bundle):
+    with server([cli, "serve-built", bundle, *BIND]) as url:
+        path = "/batch/reserve_line"
+        spec = request(url, "/openapi.json")["paths"][path]["post"]
+        expect(spec["requestBody"]["content"]["application/json"]["schema"]["maxItems"], 32)
+        row = dict(known=True, available=20, quantity=10, unit_cents=299)
+        request(url, "/batch/reserve", [row], 404)
+        request(url, path, [], 422)
+        request(url, path, [row]*33, 422)
+        request(url, path, '[{"known":true,"known":false}]', 400)
+        errors = request(url, path, [dict(row, quantity=0), row, dict(row, known=1)], 422)
+        expect([e["index"] for e in errors["issues"]], [0, 2])
+        rows = [dict(row, unit_cents=i+1) for i in range(32)]
+        expect(request(url, path, rows), [request(url, "/reserve_line", r) for r in rows])
+
+
+def cart_checks(url, db):
+    a = dict(sku="C1", quantity=10)
+    b = dict(sku="C2", quantity=2)
+    cart = dict(order_id="cart", items=[a, b])
+    for line, price in [(a, 299), (b, 100)]:
+        request(url, "/products", dict(sku=line["sku"], available=10, unit_cents=price), 201)
+    for invalid in [[], [a,a], [a,None], [dict(b, quantity=True)], [a]*33]:
+        request(url, "/orders", dict(cart, items=invalid), 422)
+    bad = [a, dict(b, quantity=11), dict(b, sku="missing")]
+    errors = request(url, "/orders", dict(cart, items=bad), 409)
+    expect([(e["index"], e["sku"], e["error"]) for e in errors["issues"]],
+           [(1, "C2", "insufficient_stock"), (2, "missing", "unknown_product")])
+    expect(request(url, "/products/C1")["available"], 10)
+    with sqlite3.connect(db) as conn:
+        conn.execute("""CREATE TRIGGER reject_line BEFORE INSERT ON order_lines WHEN NEW.position=1
+                        BEGIN SELECT RAISE(ABORT, 'second line'); END""")
+        request(url, "/orders", cart, 503)
+        conn.execute("DROP TRIGGER reject_line")
+    conn.close()
+    request(url, "/orders/cart", None, 404)
+    for sku in ["C1", "C2"]:
+        expect(request(url, "/products/"+sku)["available"], 10)
+    receipt = request(url, "/orders", cart, 201)
+    expect(receipt, dict(order_id="cart", status="reserved", total_cents=2891, discount_cents=299,
+                         items=[dict(a, unit_cents=299, total_cents=2691, discount_cents=299),
+                                dict(b, unit_cents=100, total_cents=200, discount_cents=0)]))
+    expect(request(url, "/orders", cart), receipt)
+    request(url, "/orders", dict(cart, items=[b,a]), 409)
+    request(url, "/products/C2/restock", {"quantity":999991}, 409)
+    expect(request(url, "/products/C2")["available"], 8)
+    return cart, receipt
+
+
 def order_checks(cli, work):
     db = work / "shop.db"
+    # A previous installation already deducted its reserved stock.
+    with sqlite3.connect(db) as conn:
+        conn.executescript("""
+            CREATE TABLE products(sku TEXT PRIMARY KEY, unit_cents INTEGER, available INTEGER);
+            INSERT INTO products VALUES ('old', 35, 3);
+            CREATE TABLE orders(order_id TEXT PRIMARY KEY, sku TEXT, quantity INTEGER,
+                                unit_cents INTEGER, discount_cents INTEGER, total_cents INTEGER, status TEXT);
+            INSERT INTO orders VALUES ('legacy','old',2,35,0,70,'reserved');
+        """)
+    conn.close()
     command = [sys.executable, ORDERS / "shop.py", "--db", db, "--port", "0", "--isk", cli]
     with server(command) as url:
+        legacy = dict(order_id="legacy", sku="old", quantity=2)
+        expect(request(url, "/orders", legacy)["total_cents"], 70)
+        expect(request(url, "/products/old")["available"], 3)
+        cart, stored = cart_checks(url, db)
         item = {"sku": "A1", "available": 11, "unit_cents": 299}
         expect(request(url, "/products", item, 201), item)
         request(url, "/products", item, 409)
@@ -278,7 +342,7 @@ def order_checks(cli, work):
         request(url, "/orders", dict(body, quantity=26), 409)
         # An insert failure after the stock update must roll back both changes.
         with sqlite3.connect(db) as db_conn:
-            db_conn.execute("""CREATE TRIGGER reject BEFORE INSERT ON orders
+            db_conn.execute("""CREATE TRIGGER reject BEFORE INSERT ON order_lines
                                BEGIN SELECT RAISE(ABORT, 'seeded'); END""")
             request(url, "/orders", body, 503)
             expect(request(url, "/products/A1"), item)
@@ -293,24 +357,35 @@ def order_checks(cli, work):
         def claim(i):
             conn = HTTPConnection(url.hostname, url.port, timeout=8)
             try:
-                payload = dict(body, order_id=f"last-{i}", quantity=1)
+                payload = dict(order_id=f"last-{i}", items=[
+                    dict(sku="C2", quantity=1), dict(sku="A1", quantity=1)])
                 conn.request("POST", "/orders", json.dumps(payload), {"Content-Type":"application/json"})
                 response = conn.getresponse()
                 data = json.loads(response.read())
                 if response.status == 409:
-                    expect(data["error"], "insufficient_stock")
+                    expect(data["issues"], [dict(index=1, sku="A1", error="insufficient_stock", available=0)])
                 return response.status
             finally:
                 conn.close()
         with ThreadPoolExecutor(5) as pool:
             expect(sorted(pool.map(claim, range(5))), [201, 409, 409, 409, 409])
         expect(request(url, "/products/A1")["available"], 0)
+        expect(request(url, "/products/C2")["available"], 7)
     # Restart with a separately built policy and the same SQLite file.
     bundle = work / "order-bundle"
     subprocess.check_output([cli, "build-service", ORDERS, bundle])
+    batch_checks(cli, bundle)
     with server([*command, "--bundle", bundle]) as url:
         expect(request(url, "/orders/first"), receipt)
-        expect(len(request(url, "/orders")), 2)
+        expect(len(request(url, "/orders")), 4)
+        expect(request(url, "/orders", cart), stored)
+        for _ in range(2):
+            expect(request(url, "/orders/cart/cancel", {}), dict(stored, status="cancelled"))
+        expect(request(url, "/orders", cart)["status"], "cancelled")
+        expect(request(url, "/products/C1")["available"], 10)
+        expect(request(url, "/products/C2")["available"], 9)
+        request(url, "/orders/legacy/cancel", {})
+        expect(request(url, "/products/old")["available"], 5)
         request(url, "/products/A1/restock", {"quantity": 1000000}, 409)
         for _ in range(2):
             expect(request(url, "/orders/first/cancel", {})["status"], "cancelled")
@@ -364,4 +439,4 @@ if __name__ == "__main__":
         scaffold_checks(cli, Path(directory))
         workflow_checks(cli, Path(directory))
         order_checks(cli, Path(directory))
-    print("Shipping bundle, concurrency, service scaffold and failure recovery passed.")
+    print("Shipping, scaffold, policy batches, atomic carts, migration and recovery passed.")

@@ -36,6 +36,19 @@ fn reserve(available: u64, quantity: u64, unit_cents: u64) -> Reservation {
     }
 }
 
+fn reserve_line(known: bool, available: u64, quantity: u64, unit_cents: u64) -> Reservation {
+    if known {
+        reserve(available, quantity, unit_cents)
+    } else {
+        Reservation {
+            status: "unknown_product",
+            remaining: 0,
+            discount_cents: 0,
+            total_cents: 0,
+        }
+    }
+}
+
 fn verify_last_unit() -> bool {
     reserve(1, 1, 299).remaining == 0
 }
