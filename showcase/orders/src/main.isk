@@ -1,0 +1,57 @@
+use stock;
+
+record Reservation {
+    status: text,
+    remaining: u64,
+    discount_cents: u64,
+    total_cents: u64,
+}
+
+fn allowed(quantity: u64) -> bool {
+    stock::within_limit(quantity)
+}
+
+fn discount_rate(quantity: u64) -> u64 {
+    if quantity < 10 { 0 } else { 10 }
+}
+
+fn reserve(available: u64, quantity: u64, unit_cents: u64) -> Reservation {
+    let status = stock::decision(available, quantity);
+    if status == "reserved" {
+        let gross = unit_cents * quantity;
+        let discount = gross * discount_rate(quantity) / 100;
+        Reservation {
+            status: status,
+            remaining: available - quantity,
+            discount_cents: discount,
+            total_cents: gross - discount,
+        }
+    } else {
+        Reservation {
+            status: status,
+            remaining: available,
+            discount_cents: 0,
+            total_cents: 0,
+        }
+    }
+}
+
+fn verify_last_unit() -> bool {
+    reserve(1, 1, 299).remaining == 0
+}
+
+fn verify_limit() -> bool {
+    reserve(25, 25, 100).status == "reserved"
+}
+
+fn verify_refusal() -> bool {
+    reserve(4, 5, 299).status == "insufficient_stock"
+}
+
+fn verify_discount() -> bool {
+    discount_rate(10) == 10
+}
+
+fn main() {
+    print(reserve(30, 10, 299).total_cents)
+}

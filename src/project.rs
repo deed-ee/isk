@@ -46,6 +46,16 @@ impl Sources {
     pub fn multiple(&self) -> bool {
         self.files.len() > 1
     }
+
+    pub fn file_at(&self, offset: usize) -> (&Path, &str) {
+        let index = self.files.partition_point(|(_, start, _)| *start <= offset) - 1;
+        let (path, start, _) = &self.files[index];
+        let end = self
+            .files
+            .get(index + 1)
+            .map_or(self.text.len(), |(_, next, _)| next - 1);
+        (path, &self.text[*start..end])
+    }
 }
 
 pub fn load(entry: &Path) -> Result<Sources, String> {

@@ -9,6 +9,7 @@ import os
 import shutil
 from pathlib import Path
 import signal
+import sqlite3
 import statistics
 import subprocess
 import sys
@@ -20,6 +21,7 @@ from urllib.parse import urlsplit
 ROOT = Path(__file__).resolve().parents[2]
 CONTROLLER = ROOT / "showcase/controller"
 SHIPPING = ROOT / "showcase/shipping"
+ORDERS = ROOT / "showcase/orders"
 BIND = ["--bind", "127.0.0.1:0"]
 
 
@@ -198,6 +200,125 @@ def decision_checks(cli, work):
     expect(sorted({case["rule"] for case in failures}), [2, 5])
 
 
+def workflow_checks(cli, work):
+    app = work / "workflow"
+    shutil.copytree(ORDERS, app)
+    def run(*args, status=0):
+        result = subprocess.run([cli, *args], cwd=app, capture_output=True)
+        if result.returncode != status:
+            raise AssertionError((args, result.stderr, result.stdout))
+        return json.loads(result.stdout or result.stderr)
+
+    info = run("context", "stock::within_limit")
+    expect(info["callers"], ["allowed", "stock::decision"])
+    expect(sorted(info["operations"]), ["allowed", "reserve"])
+    expect(sorted(info["fixtures"]), ["allowed.rules.json", "cases.json"])
+    expect(info["tests"], ["verify_last_unit", "verify_limit", "verify_refusal"])
+    span = info["definition"]
+    expect(Path(span["path"]).read_bytes()[span["start"]:span["end"]].decode(), span["source"])
+    expect(span["source"].startswith("pub fn within_limit"), True)
+    expect(len(run("verify")["tests"]), 4)
+    warm = run("verify", "--changed")
+    expect(len(warm["reused"]), 4)
+    expect(all(f["reused"] for f in warm["fixtures"].values()), True)
+    stock = app / "src/stock.isk"
+    stock.write_text(stock.read_text().replace("quantity <= 25", "quantity < 25"))
+    changed = run("verify", "--changed", status=1)
+    expect(changed["reused"], ["verify_discount"])
+    expect(changed["fixtures"]["discount.rules.json"]["reused"], True)
+    expect(changed["fixtures"]["allowed.rules.json"]["failures"][0]["input"], {"quantity": 25})
+    expect(changed["fixtures"]["cases.json"]["ok"], False)
+    expect(run("verify", "--changed", status=1)["reused"],
+           ["verify_last_unit", "verify_refusal", "verify_discount"])
+    full = run("verify", status=1)
+    def failures(report):
+        return ([test["symbol"]["name"] for test in report["tests"] if test["status"] != "passed"],
+                {name: suite["failures"] for name, suite in report["fixtures"].items() if not suite["ok"]})
+    expect(failures(changed), failures(full))
+    expect(failures(full)[0], ["verify_limit"])
+    # Follow the public forwarder to its policy. Stale and failing plans
+    # must leave the entire project source intact.
+    plan = ["plan-rules", ".", "allowed.rules.json"]
+    preview = run(*plan)
+    expect(preview["target"], "stock::within_limit")
+    original = stock.read_bytes()
+    example = app / "cases.json"
+    clean = example.read_text()
+    example.write_text(clean.replace('"total_cents": 6728', '"total_cents": 0'))
+    stale = run(*plan, "--apply", preview["snapshot"], status=1)
+    expect("ISK-EDIT-005" in stale["error"], True)
+    rejected = run(*plan, "--apply", run(*plan)["snapshot"], status=1)
+    expect(rejected["applied"], False)
+    expect(stock.read_bytes() == original, True)
+    example.write_text(clean)
+    expect(run(*plan, "--apply", preview["snapshot"])["applied"], True)
+    expect(run("verify")["ok"], True)
+    expect(run(*plan)["edit"]["replacement"], preview["edit"]["replacement"])
+    discount = app / "discount.rules.json"
+    discount.write_text(discount.read_text().replace('"percent": 10', '"percent": 7'))
+    expect(run("verify", "--changed", status=1)["fixtures"]["discount.rules.json"]["ok"], False)
+    entry = app / "src/main.isk"
+    entry.write_text(entry.read_text().replace("verify_limit()", "verify_limit(unused: bool)"))
+    expect(run("verify", "--changed", status=1)["ok"], False)
+    shutil.copyfile(ORDERS / "src/main.isk", entry)
+    (app / "service.toml").unlink()
+    expect(run("verify", "--changed", status=1)["ok"], False)
+
+
+def order_checks(cli, work):
+    db = work / "shop.db"
+    command = [sys.executable, ORDERS / "shop.py", "--db", db, "--port", "0", "--isk", cli]
+    with server(command) as url:
+        item = {"sku": "A1", "available": 11, "unit_cents": 299}
+        expect(request(url, "/products", item, 201), item)
+        request(url, "/products", item, 409)
+        request(url, "/orders", {"quantity": True}, 422)
+        request(url, "/orders", '{"sku":"A1","sku":"B2"}', 400)
+        body = {"order_id": "first", "sku": "A1", "quantity": 10}
+        request(url, "/orders", dict(body, quantity=26), 409)
+        # An insert failure after the stock update must roll back both changes.
+        with sqlite3.connect(db) as db_conn:
+            db_conn.execute("""CREATE TRIGGER reject BEFORE INSERT ON orders
+                               BEGIN SELECT RAISE(ABORT, 'seeded'); END""")
+            request(url, "/orders", body, 503)
+            expect(request(url, "/products/A1"), item)
+            db_conn.execute("DROP TRIGGER reject")
+        db_conn.close()
+        receipt = request(url, "/orders", body, 201)
+        expect(receipt, dict(body, unit_cents=299, discount_cents=299, total_cents=2691, status="reserved"))
+        expect(request(url, "/orders", body), receipt)
+        request(url, "/orders", dict(body, quantity=1), 409)
+        expect(request(url, "/products/A1")["available"], 1)
+
+        def claim(i):
+            conn = HTTPConnection(url.hostname, url.port, timeout=8)
+            try:
+                payload = dict(body, order_id=f"last-{i}", quantity=1)
+                conn.request("POST", "/orders", json.dumps(payload), {"Content-Type":"application/json"})
+                response = conn.getresponse()
+                data = json.loads(response.read())
+                if response.status == 409:
+                    expect(data["error"], "insufficient_stock")
+                return response.status
+            finally:
+                conn.close()
+        with ThreadPoolExecutor(5) as pool:
+            expect(sorted(pool.map(claim, range(5))), [201, 409, 409, 409, 409])
+        expect(request(url, "/products/A1")["available"], 0)
+    # Restart with a separately built policy and the same SQLite file.
+    bundle = work / "order-bundle"
+    subprocess.check_output([cli, "build-service", ORDERS, bundle])
+    with server([*command, "--bundle", bundle]) as url:
+        expect(request(url, "/orders/first"), receipt)
+        expect(len(request(url, "/orders")), 2)
+        request(url, "/products/A1/restock", {"quantity": 1000000}, 409)
+        for _ in range(2):
+            expect(request(url, "/orders/first/cancel", {})["status"], "cancelled")
+        expect(request(url, "/orders", body)["status"], "cancelled")
+        expect(request(url, "/products/A1")["available"], 10)
+        expect(request(url, "/products/A1/restock", {"quantity": 3})["available"], 13)
+
+
 def scaffold_checks(cli, work):
     decision_checks(cli, work)
     app = work / "shop"
@@ -241,4 +362,6 @@ if __name__ == "__main__":
     with tempfile.TemporaryDirectory() as directory:
         bundle_checks(cli, Path(directory))
         scaffold_checks(cli, Path(directory))
+        workflow_checks(cli, Path(directory))
+        order_checks(cli, Path(directory))
     print("Shipping bundle, concurrency, service scaffold and failure recovery passed.")

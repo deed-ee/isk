@@ -16,7 +16,7 @@ pub struct Probe {
     pub matches: Vec<usize>,
 }
 
-fn interval(value: &Value) -> Option<(u64, u64)> {
+pub fn interval(value: &Value) -> Option<(u64, u64)> {
     if let Some(n) = value.as_u64() {
         return Some((n, n));
     }

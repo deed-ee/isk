@@ -4,6 +4,8 @@ import '@fontsource/ibm-plex-mono/latin-400.css';
 import '../style.css';
 import Graph from '../Graph.astro';
 import Replay from '../Replay.astro';
+import Orders from '../Orders.astro';
+import { orderResults, orderStudy } from '../data.mjs';
 import { arms, examples, study, shipping, shippingStudy, reports, quoteRules, quoteChecks } from '../data.mjs';
 import icon from '../../../assets/isk-icon.svg?url';
 const repo = 'https://github.com/deed-ee/isk';
@@ -31,7 +33,7 @@ const reduction = Math.round(100 * (1 - arms[1].tokens / arms[0].tokens));
         <small>Experimental language</small>
         <h1>A programming language for <em>AI agents.</em></h1>
         <p>ISK lets agents ask the compiler where a symbol is used, preview a change and check it before writing a single byte.</p>
-        <div class="actions"><a class="button" href="#demo">Explore the demo ↓</a><a href="#start">Quick start →</a></div>
+        <div class="actions"><a class="button" href="#demo">Explore the demo ↓</a><a href="#orders">Order service →</a><a href="#start">Quick start →</a></div>
       </div>
       <Graph/>
     </section>
@@ -97,10 +99,25 @@ cargo run --locked -- test showcase/shipping verify_checkout verify_free --incre
         <a class="button" href={`${source}docs/services.md`}>Build your own service ↗</a>
         <a href={`${source}showcase/shipping/src/pricing.isk`}>Read the pricing rules ↗</a>
       </div>
+      <Orders/>
     </section>
     <section id="research">
       <small>03 / Research</small>
       <h2>What did the tools change?</h2>
+      <div class="columns" id="order-study">
+        <div>
+          <h3>Less input, fewer retries?</h3>
+          <p>Not in this trial. Both models received fewer input tokens with <code>isk context</code>. One model solved both order tasks in either view. The other did better with the full project.</p>
+          <p class="note">Two tasks repeated twice per model and view. The harness supplied the context and applied edits. The rule planner above was developed afterwards.</p>
+          <a href={`${source}${orderStudy}/README.md`}>See all 16 trials and costs ↗</a>
+        </div>
+        <div class="chart panel">
+          {orderResults.map(({model, groups}) => <div>
+            <strong>{model}</strong>
+            {groups.map(group => <p class="note"><code>{group.view === 'full' ? 'Full' : 'Context'} · {group.passed}/{group.count} passed · {group.retries} retries</code></p>)}
+          </div>)}
+        </div>
+      </div>
       <div class="columns" id="shipping-study">
         <div>
           <h3>Did explicit business rules help?</h3>

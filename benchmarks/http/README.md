@@ -17,6 +17,14 @@ Separate ISK-only checks run a relocated shipping bundle with empty PATH,
 compare OpenAPI against the source, make concurrent requests and exercise
 scaffolding, invalid exports and recovery from division by zero.
 
+The order workflow also compares `verify --changed` to a full run after a
+seeded limit error. It checks stale snapshots, failed policy edits, a
+successful repair and changes to fixtures. Live adapter tests cover order
+replay, failed SQLite inserts, five competing claims on the last unit,
+restart with a prebuilt policy, stock capacity and repeated cancellation.
+These are deterministic integration checks, separate from the
+[order model pilot](../orders/README.md).
+
 ## Repair feedback
 
 Run `python3 -B benchmarks/http/feedback.py http://127.0.0.1:8080` against

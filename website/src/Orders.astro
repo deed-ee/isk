@@ -1,0 +1,55 @@
+---
+import {orderExamples} from './data.mjs';
+---
+<div id="orders">
+  <h3>Who depends on the order limit?</h3>
+  <p>Five orders compete for one unit. ISK decides whether the request qualifies. A Python adapter serializes writes in SQLite, so only one order can reserve the last unit.</p>
+  <p>Explore two changes from the order benchmark. The rule planner edits a function body, keeping its name, visibility and callers intact.</p>
+  <div class="panel">
+    <div class="toolbar">
+      {orderExamples.map(({target},i) => <button data-order aria-pressed={i===0}>{target === 'discount_rate' ? 'Discount tiers' : 'Quantity limit'}</button>)}
+    </div>
+    {orderExamples.map(({target, candidate, original, callers, operations, tests},i) =>
+      <div class="split" data-policy hidden={i!==0}>
+        <pre><code>{original}</code></pre>
+        <aside>
+          <small>Checked context</small>
+          <h3>{target === 'discount_rate' ? 'Introduce new discount tiers' : 'Exclude packs of 8 and 9'}</h3>
+          <dl>
+            <dt>Callers</dt><dd>{callers.join(', ')}</dd>
+            <dt>Routes</dt><dd>{operations.map(op => `/${op}`).join(', ')}</dd>
+            <dt>Tests</dt><dd>{tests.join(', ')}</dd>
+          </dl>
+          <button class="button" data-original={original} data-candidate={candidate} aria-pressed="false">Show planned edit</button>
+        </aside>
+      </div>
+    )}
+  </div>
+  <p class="note">Current definitions and dependencies come from <code>isk context</code> at site build. The proposed edits replay two separate, verified <code>plan-rules</code> runs on modified tables. No live orders are placed.</p>
+  <pre class="panel"><code>{`cargo run --locked -- context showcase/orders stock::within_limit
+cargo run --locked -- verify showcase/orders --changed`}</code></pre>
+  <div class="actions">
+    <a class="button" href="https://github.com/deed-ee/isk/blob/main/showcase/orders/README.md">Run the order service ↗</a>
+  </div>
+</div>
+<style>
+  #orders { margin-top: 4rem }
+  pre { font-size: .79rem }
+</style>
+<script>
+  const tabs = document.querySelectorAll<HTMLButtonElement>('[data-order]');
+  const panels = document.querySelectorAll<HTMLElement>('[data-policy]');
+  tabs.forEach((tab, i) => tab.onclick = () => {
+    tabs.forEach((button,j) => button.setAttribute('aria-pressed',String(i===j)));
+    panels.forEach((panel,j) => panel.hidden = i!==j);
+  });
+  panels.forEach(panel => {
+    const toggle = panel.querySelector<HTMLButtonElement>('[data-candidate]')!;
+    toggle.onclick = () => {
+      const show = toggle.getAttribute('aria-pressed') !== 'true';
+      panel.querySelector('code')!.textContent = show ? toggle.dataset.candidate! : toggle.dataset.original!;
+      toggle.setAttribute('aria-pressed', String(show));
+      toggle.textContent = show ? 'Show original' : 'Show planned edit';
+    };
+  });
+</script>

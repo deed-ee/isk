@@ -1,0 +1,22 @@
+[
+  {
+    "operation": "reserve",
+    "input": {"available": 25, "quantity": 25, "unit_cents": 299},
+    "expect": {"status": "reserved", "remaining": 0, "discount_cents": 747, "total_cents": 6728}
+  },
+  {
+    "operation": "reserve",
+    "input": {"available": 4, "quantity": 5, "unit_cents": 100},
+    "expect": {"status": "insufficient_stock", "remaining": 4, "discount_cents": 0, "total_cents": 0}
+  },
+  {
+    "operation": "reserve",
+    "input": {"available": 100, "quantity": 26, "unit_cents": 50},
+    "expect": {"status": "quantity_limit", "remaining": 100, "discount_cents": 0, "total_cents": 0}
+  },
+  {
+    "operation": "reserve",
+    "input": {"available": 1, "quantity": 1, "unit_cents": 299},
+    "expect": {"status": "reserved", "remaining": 0, "discount_cents": 0, "total_cents": 299}
+  }
+]

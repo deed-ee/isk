@@ -4,6 +4,13 @@ Reference applications exercise real maintenance tasks, rather than illustrate
 individual syntax features. They complement the small [language examples](../examples/README.md)
 and the controlled [agent benchmarks](../benchmarks/README.md).
 
+## Orders and inventory
+
+[Orders](orders/README.md) combines an ISK reservation policy with an HTTP
+and SQLite adapter. Start with `isk context showcase/orders stock::within_limit`
+and `isk verify showcase/orders`. The application exercises cross-module
+checks, two decision tables and transaction failures.
+
 ## Controller
 
 [The controller](controller/src/main.isk) is an offline, deterministic model of an

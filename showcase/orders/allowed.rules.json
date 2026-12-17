@@ -1,0 +1,7 @@
+{
+  "operation": "allowed",
+  "rules": [
+    {"when": {"quantity": [1, 25]}, "expect": {"eligible": true}},
+    {"when": {"quantity": [26, 1000000]}, "expect": {"eligible": false}}
+  ]
+}

@@ -105,6 +105,16 @@ cargo run --locked -- service-test showcase/shipping showcase/shipping/quote.rul
 
 Start your own project with `cargo run --locked -- new shop --service`.
 
+For a running [order and stock API](showcase/orders/README.md) with a
+SQLite adapter, try the checked policy workflow:
+
+```sh
+cargo run --locked -- context showcase/orders stock::within_limit
+cargo run --locked -- verify showcase/orders
+cargo run --locked -- verify showcase/orders --changed
+cargo run --locked -- plan-rules showcase/orders allowed.rules.json
+```
+
 The checkout returns a named `Receipt` and imports pricing rules from a
 local module. To query its public API, collect independent diagnostics and
 reuse successful checks during edits:

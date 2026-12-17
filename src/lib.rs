@@ -1,5 +1,8 @@
+mod context;
 pub mod decision;
+pub use context::ChangeContext;
 mod feedback;
+pub mod policy;
 pub mod project;
 pub use feedback::{diagnose, Diagnosis, Repair};
 
@@ -407,11 +410,13 @@ impl Parser {
             self.expect(&TokenKind::Semicolon, "expected `;` after module name")?;
             self.module = Some(module.clone());
             while self.at(&TokenKind::Fn) || self.peek().kind == TokenKind::Ident("pub".into()) {
+                let start = self.peek().offset;
                 let public = !self.at(&TokenKind::Fn);
                 if public {
                     self.advance();
                 }
                 let mut function = self.function()?;
+                function.start = start;
                 if function.name == "main" {
                     return Err(Diagnostic::new(
                         "ISK-MODULE-003",
@@ -1640,14 +1645,7 @@ impl<'a> CheckedProgram<'a> {
             is_root[signature.id.0] = true;
         }
 
-        let mut pending = vec![changed.id];
-        let mut affected = vec![false; self.program.functions.len()];
-        while let Some(id) = pending.pop() {
-            if !affected[id.0] {
-                affected[id.0] = true;
-                pending.extend(self.references(id).map(|call| call.caller));
-            }
-        }
+        let affected = self.impact(changed.id);
         let selected: Vec<_> = self
             .program
             .functions

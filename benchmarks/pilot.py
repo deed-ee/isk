@@ -41,6 +41,7 @@ def revision():
         "src/project.rs", "src/service/mod.rs", "src/service/http.rs",
         "src/service/runtime.rs", "src/worker.rs.in", "src/starter/main.isk", "src/starter/service.toml",
         "src/starter/cases.json", "src/feedback.rs", "src/incremental.rs", "src/decision.rs",
+        "src/context.rs", "src/service/workflow.rs", "src/policy.rs",
         "benchmarks/pilot.py", "benchmarks/result.schema.json", "benchmarks/README.md",
         "benchmarks/gcd/cases.json",
         *[
