@@ -1,0 +1,6 @@
+
+[post.cart_total]
+bounds = { subtotal_cents = [0, 1000000000000], lines = [1, 32] }
+
+[post.add_line]
+bounds = { subtotal_cents = [0, 1000000000000], lines = [0, 31], quantity = [1, 25], unit_cents = [1, 1000000000] }

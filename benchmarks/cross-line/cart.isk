@@ -1,0 +1,20 @@
+record CartTotal {
+    discount_cents: u64,
+    total_cents: u64,
+}
+
+record CartState {
+    subtotal_cents: u64,
+    lines: u64,
+}
+
+fn cart_total(subtotal_cents: u64, lines: u64) -> CartTotal {
+    let rate = if lines < 2 { 0 } else { if subtotal_cents < 10000 { 0 } else { 5 } };
+    let discount = subtotal_cents * rate / 100;
+    CartTotal { discount_cents: discount, total_cents: subtotal_cents - discount }
+}
+
+fn add_line(subtotal_cents: u64, lines: u64, quantity: u64, unit_cents: u64) -> CartState {
+    let line = reserve(quantity, quantity, unit_cents);
+    CartState { subtotal_cents: subtotal_cents + line.total_cents, lines: lines + 1 }
+}

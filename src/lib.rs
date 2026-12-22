@@ -389,6 +389,7 @@ impl Parser {
             functions.push(self.function()?);
         }
         for module in imports {
+            self.reject_misplaced_record()?;
             let token = self.peek().clone();
             if self.peek().kind != TokenKind::Ident("module".into()) {
                 return Err(Diagnostic::new(
@@ -430,11 +431,26 @@ impl Parser {
                 functions.push(function);
             }
         }
+        self.reject_misplaced_record()?;
         self.expect(&TokenKind::Eof, "expected a function or end of file")?;
         Ok(Program {
             functions,
             records: self.records,
         })
+    }
+
+    /// Name the ordering rule instead of blaming whatever was expected next.
+    fn reject_misplaced_record(&self) -> Result<(), Diagnostic> {
+        let token = self.peek();
+        if token.kind != TokenKind::Ident("record".into()) {
+            return Ok(());
+        }
+        Err(Diagnostic::new(
+            "ISK-RECORD-005",
+            "declare records in the entry file before its functions",
+            token.line,
+            token.column,
+        ))
     }
 
     fn imports(&mut self) -> Result<Vec<String>, Diagnostic> {

@@ -1,0 +1,10 @@
+[
+  {"operation": "cart_total", "input": {"subtotal_cents": 9999, "lines": 2},
+   "expect": {"discount_cents": 0, "total_cents": 9999}},
+  {"operation": "cart_total", "input": {"subtotal_cents": 10000, "lines": 2},
+   "expect": {"discount_cents": 500, "total_cents": 9500}},
+  {"operation": "cart_total", "input": {"subtotal_cents": 10000, "lines": 1},
+   "expect": {"discount_cents": 0, "total_cents": 10000}},
+  {"operation": "add_line", "input": {"subtotal_cents": 100, "lines": 1, "quantity": 10, "unit_cents": 1000},
+   "expect": {"subtotal_cents": 9100, "lines": 2}}
+]

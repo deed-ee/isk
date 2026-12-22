@@ -21,8 +21,11 @@ project verification, rule-driven edits and an external SQLite adapter.
 The [first trial](benchmarks/results/2026-12-17-orders/README.md) did not
 show fewer retries with less context. Next compare body-only edits and
 agent-selected queries on held-out tasks. [Atomic carts](docs/adr/0010-atomic-carts.md)
-now batch independent decisions. Use cross-line pricing and typed refusals
-to evaluate where this approach stops working. Keep the protocol and agent interfaces
+now batch independent decisions. For [cross-line pricing](docs/adr/0011-cross-line-pricing.md)
+one scalar call over host sums was enough, but verification does not see the
+host's sum or an unlisted refusal reason. Next, declare allowed text outputs
+in the service contract and test whether that closes the refusal gap before
+proposing typed variants. Keep the protocol and agent interfaces
 independent of the choice of storage backend.
 
 ## Next research milestones, in priority order
