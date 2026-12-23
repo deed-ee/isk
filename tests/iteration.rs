@@ -139,4 +139,10 @@ fn module_privacy_locations_and_incremental_transitive_invalidation() {
         fs::write(&lib, invalid).unwrap();
         assert!(!run(dir, &["check", "main.isk"]).status.success());
     }
+    // The imported module exists, so do not report it as missing.
+    fs::write(&lib, rates).unwrap();
+    fs::write(&entry, format!("{app}\nrecord Late {{ id: u64 }}")).unwrap();
+    let late = report(run(dir, &["diagnose", "main.isk"]), false);
+    assert_eq!(late["diagnostics"][0]["code"], "ISK-RECORD-005");
+    assert_eq!(late["diagnostics"][0]["path"], "main.isk");
 }

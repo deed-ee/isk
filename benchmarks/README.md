@@ -126,6 +126,8 @@ language and tooling effects. No focused-selection advantage has been measured.
 
 ## History
 
+- [2026-12-22 cross-line cart rule](results/2026-12-22-cross-line/README.md):
+  seeded policy, host and refusal defects, a deterministic reference.
 - [2026-12-17 cart policy timings](results/2026-12-17-carts/README.md):
   serial versus batched HTTP decisions, a deterministic reference.
 
